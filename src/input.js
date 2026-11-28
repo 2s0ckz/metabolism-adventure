@@ -1,15 +1,24 @@
-// Keyboard and mouse state. UI code can call `input.suspended = true` while a
-// modal is open so the character stops moving.
+// Keyboard, mouse and touch state. UI code can set `input.suspended = true`
+// while a modal is open so the explorer stops moving.
+//
+// Touch: a finger that starts inside the joystick pad walks; any other finger
+// drags to look. Pushing the joystick to its rim runs.
 export class Input {
-  constructor(canvas) {
+  constructor(canvas, { joystick = null } = {}) {
     this.keys = new Set();
     this.suspended = false;
     this.dragging = false;
     this.dragDX = 0;
     this.dragDY = 0;
     this.wheel = 0;
-    this.pressed = new Set(); // keys pressed this frame (consumed by update())
+    this.pressed = new Set();
     this.listeners = {};
+    this.canvas = canvas;
+    this.pointerLockWanted = false;
+    this.lockRefused = false;
+    this.isTouch = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+    this.joy = { el: joystick, knob: joystick?.querySelector('.knob'), id: null, x: 0, z: 0, cx: 0, cy: 0, radius: 44 };
+    this.lookTouch = { id: null, x: 0, y: 0 };
 
     window.addEventListener('keydown', (e) => {
       if (isTypingTarget(e.target)) return;
@@ -20,18 +29,14 @@ export class Input {
       this.emit('keydown', k, e);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => { this.keys.clear(); this.resetTouch(); });
 
-    this.canvas = canvas;
-    this.pointerLockWanted = false;
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0 && e.button !== 2) return;
-      // dragging always turns the view; capturing the pointer (when the browser allows it) makes it free-look
       this.dragging = true;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
       if (this.pointerLockWanted && document.pointerLockElement !== canvas && !this.suspended && !this.lockRefused) {
-        // with an options object the browser returns a promise we can catch; embedded pages refuse capture and dragging still works
         Promise.resolve().then(() => canvas.requestPointerLock({ unadjustedMovement: false })).catch(() => { this.lockRefused = true; });
       }
     });
@@ -51,11 +56,71 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { this.wheel += e.deltaY; e.preventDefault(); }, { passive: false });
 
-    // touch: single finger drag looks around
-    canvas.addEventListener('touchstart', (e) => { const t = e.touches[0]; this.dragging = true; this.lastX = t.clientX; this.lastY = t.clientY; }, { passive: true });
-    canvas.addEventListener('touchmove', (e) => { const t = e.touches[0]; this.dragDX += t.clientX - this.lastX; this.dragDY += t.clientY - this.lastY; this.lastX = t.clientX; this.lastY = t.clientY; }, { passive: true });
-    canvas.addEventListener('touchend', () => { this.dragging = false; });
+    // ---- touch ------------------------------------------------------------------
+    const onStart = (e) => {
+      for (const t of e.changedTouches) {
+        if (this.joy.el && this.joy.id === null && this.inJoystick(t)) {
+          const r = this.joy.el.getBoundingClientRect();
+          this.joy.id = t.identifier;
+          this.joy.cx = r.left + r.width / 2;
+          this.joy.cy = r.top + r.height / 2;
+          this.joy.radius = r.width / 2;
+          this.joy.el.classList.add('active');
+          this.moveJoystick(t);
+        } else if (this.lookTouch.id === null) {
+          this.lookTouch.id = t.identifier;
+          this.lookTouch.x = t.clientX;
+          this.lookTouch.y = t.clientY;
+        }
+      }
+      if (e.target === canvas || this.joy.el?.contains(e.target)) e.preventDefault();
+    };
+    const onMove = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.joy.id) this.moveJoystick(t);
+        else if (t.identifier === this.lookTouch.id) {
+          this.dragDX += (t.clientX - this.lookTouch.x) * 1.6;
+          this.dragDY += (t.clientY - this.lookTouch.y) * 1.6;
+          this.lookTouch.x = t.clientX;
+          this.lookTouch.y = t.clientY;
+        }
+      }
+      if (this.joy.id !== null || this.lookTouch.id !== null) e.preventDefault();
+    };
+    const onEnd = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.joy.id) this.releaseJoystick();
+        else if (t.identifier === this.lookTouch.id) this.lookTouch.id = null;
+      }
+    };
+    for (const target of [canvas, joystick].filter(Boolean)) {
+      target.addEventListener('touchstart', onStart, { passive: false });
+    }
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchcancel', onEnd);
   }
+
+  inJoystick(t) {
+    const r = this.joy.el.getBoundingClientRect();
+    const pad = 24;
+    return t.clientX >= r.left - pad && t.clientX <= r.right + pad && t.clientY >= r.top - pad && t.clientY <= r.bottom + pad;
+  }
+  moveJoystick(t) {
+    let dx = t.clientX - this.joy.cx, dy = t.clientY - this.joy.cy;
+    const len = Math.hypot(dx, dy);
+    const max = this.joy.radius;
+    if (len > max) { dx *= max / len; dy *= max / len; }
+    this.joy.x = dx / max;
+    this.joy.z = -dy / max;
+    if (this.joy.knob) this.joy.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  releaseJoystick() {
+    this.joy.id = null; this.joy.x = 0; this.joy.z = 0;
+    if (this.joy.knob) this.joy.knob.style.transform = '';
+    this.joy.el?.classList.remove('active');
+  }
+  resetTouch() { this.releaseJoystick(); this.lookTouch.id = null; }
 
   get locked() { return document.pointerLockElement === this.canvas; }
   releasePointer() { if (this.locked) document.exitPointerLock?.(); }
@@ -65,7 +130,10 @@ export class Input {
 
   down(k) { return !this.suspended && this.keys.has(k); }
 
-  /** Movement vector from WASD: x = strafe, z = forward (-1 .. 1). */
+  /** True while the joystick is pushed to its rim (touch "run"). */
+  get joystickRunning() { return Math.hypot(this.joy.x, this.joy.z) > 0.9; }
+
+  /** Movement vector: x = strafe, z = forward (-1 .. 1), from WASD or the joystick. */
   moveAxis() {
     if (this.suspended) return { x: 0, z: 0 };
     let x = 0, z = 0;
@@ -73,7 +141,9 @@ export class Input {
     if (this.keys.has('s')) z -= 1;
     if (this.keys.has('a')) x -= 1;
     if (this.keys.has('d')) x += 1;
+    if (this.joy.id !== null) { x += this.joy.x; z += this.joy.z; }
     const len = Math.hypot(x, z);
+    if (len < 0.12) return { x: 0, z: 0 };
     return len > 1 ? { x: x / len, z: z / len } : { x, z };
   }
 
@@ -88,7 +158,6 @@ export class Input {
     return { x, y };
   }
 
-  /** Consume accumulated drag / wheel deltas. */
   consumeLook() {
     const r = { dx: this.dragDX, dy: this.dragDY, wheel: this.wheel };
     this.dragDX = 0; this.dragDY = 0; this.wheel = 0;

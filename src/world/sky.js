@@ -9,7 +9,7 @@ import { loadTexture } from './textures.js';
  * lighting generated from the sky, a lens flare and distance haze.
  * Returns { sun, sunDirection, update }.
  */
-export function setupSky(scene, renderer, { elevation = 34, azimuth = 150 } = {}) {
+export function setupSky(scene, renderer, { elevation = 34, azimuth = 150, shadowSize = 2048 } = {}) {
   const sky = new Sky();
   sky.scale.setScalar(450000);
   scene.add(sky);
@@ -37,7 +37,7 @@ export function setupSky(scene, renderer, { elevation = 34, azimuth = 150 } = {}
   const sun = new THREE.DirectionalLight(0xfff3e2, 2.5);   // softer sun, more fill: gentle shadows
   sun.position.copy(sunDirection).multiplyScalar(220);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const s = 110;
   sun.shadow.camera.left = -s; sun.shadow.camera.right = s;
   sun.shadow.camera.top = s; sun.shadow.camera.bottom = -s;

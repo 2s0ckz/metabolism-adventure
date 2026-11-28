@@ -31,6 +31,8 @@ export class HUD {
     this.el.stats.textContent = stats;
     this.el.hint.hidden = !showHint;
     this.el.abandon.hidden = !showAbandon;
+    const tbHint = document.getElementById('tb-hint');
+    if (tbHint) tbHint.hidden = !showHint;
   }
 
   setStats(text) { this.el.stats.textContent = text; }

@@ -35,7 +35,11 @@ app.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 900);
 
-const sky = setupSky(scene, renderer);
+const IS_TOUCH = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+const IS_SMALL = Math.min(window.innerWidth, window.innerHeight) < 600;
+if (IS_TOUCH) document.body.classList.add('touch');
+
+const sky = setupSky(scene, renderer, { shadowSize: IS_TOUCH ? 1024 : 2048 });
 const world = new World(scene, renderer, { sunDirection: sky.sunDirection });
 
 // ---- loading screen: scanned assets stream in from Poly Haven ---------------------
@@ -46,8 +50,8 @@ await world.init();
 const player = new Player(scene, WORLD.spawn, world.terrain, (x, z) => world.clampToNetwork(x, z));
 player.setFirstPerson(true);
 const rig = new CameraRig(camera);
-const input = new Input(renderer.domElement);
-input.pointerLockWanted = true;
+const input = new Input(renderer.domElement, { joystick: document.getElementById('joystick') });
+input.pointerLockWanted = !IS_TOUCH;
 const hud = new HUD();
 const minimap = new Minimap(document.getElementById('minimap'));
 const missions = new MissionManager({ world, player, hud, sound });
@@ -75,8 +79,9 @@ const refreshSettingsUI = () => {
   soundBtn.textContent = sound.enabled ? '🔊 Sound on (T)' : '🔇 Sound off (T)';
   qualityBtn.textContent = `✨ Graphics: ${postfx.quality} (Q)`;
   world.setQuality(postfx.quality);
-  // render at the display's native resolution on medium/high; low renders lighter
-  const ratio = Math.min(window.devicePixelRatio || 1, postfx.quality === 'low' ? 1.25 : 2);
+  // render at the display's native resolution on medium/high; low renders lighter; phones stay light
+  const cap = IS_TOUCH ? (postfx.quality === 'high' ? 1.5 : 1.0) : (postfx.quality === 'low' ? 1.25 : 2);
+  const ratio = Math.min(window.devicePixelRatio || 1, cap);
   if (renderer.getPixelRatio() !== ratio) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -86,7 +91,18 @@ const refreshSettingsUI = () => {
 sound.onChange(refreshSettingsUI);
 soundBtn.addEventListener('click', () => { sound.start(); sound.toggle(); refreshSettingsUI(); });
 qualityBtn.addEventListener('click', () => { postfx.cycleQuality(); refreshSettingsUI(); });
+if (IS_TOUCH || IS_SMALL) postfx.setQuality('low');   // phones and tablets start light; Q (or the Missions board) can raise it
 refreshSettingsUI();
+
+// ---- touch buttons --------------------------------------------------------------------
+document.getElementById('tb-inspect').addEventListener('click', () => { sound.start(); inspectNearby(); });
+document.getElementById('tb-map').addEventListener('click', () => { hud.toggleMinimap(); minimap.visible = !minimap.visible; });
+document.getElementById('tb-missions').addEventListener('click', () => { sound.start(); missions.openBoard(); });
+document.getElementById('tb-hint').addEventListener('click', () => missions.hint());
+// long-press the map button to reveal the sound / graphics settings on touch devices
+let mapPress = null;
+document.getElementById('tb-map').addEventListener('touchstart', () => { mapPress = setTimeout(() => document.getElementById('settings-bar').classList.toggle('open'), 600); }, { passive: true });
+document.getElementById('tb-map').addEventListener('touchend', () => clearTimeout(mapPress));
 
 // ---- key bindings ------------------------------------------------------------------
 input.on('keydown', (k) => {
@@ -159,7 +175,7 @@ function frame() {
   const look = input.suspended ? { dx: 0, dy: 0, wheel: 0 } : input.consumeLook();
   if (input.suspended) input.consumeLook();
   const moving = axis.x !== 0 || axis.z !== 0;
-  player.update(dt, axis, rig.yaw, input.down('shift'));
+  player.update(dt, axis, rig.yaw, input.down('shift') || input.joystickRunning);
   rig.update(dt, player.position, look, moving, input.turnAxis(), player.speed);
   world.update(dt, player.position, camera.position);
   sky.update(player.position, camera.position, dt);
