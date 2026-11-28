@@ -1,5 +1,7 @@
 # Metabolism Adventure — Glycolysis Valley (playable prototype)
 
+**Play it now:** <https://2s0ckz.github.io/metabolism-adventure/> (desktop browser, keyboard and mouse).
+
 A third-person 3D browser game for learning metabolic pathways the way you learn a city: metabolites are
 permanent places, enzyme reactions are the roads between them, and you walk the routes until you know them.
 
