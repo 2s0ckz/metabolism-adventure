@@ -1,0 +1,183 @@
+# Metabolism Adventure — Glycolysis Valley (playable prototype)
+
+A third-person 3D browser game for learning metabolic pathways the way you learn a city: metabolites are
+permanent places, enzyme reactions are the roads between them, and you walk the routes until you know them.
+
+This first vertical slice is **Glycolysis Valley**: the ten glycolytic reactions from glucose to pyruvate, the
+glycogen branch, the pentose phosphate pathway, the 2,3-BPG shunt, the gluconeogenesis bypasses, and the
+pyruvate junction leading into a walled mitochondrion (with locked gates toward future worlds), set in a
+golden-hour valley built from photoscanned assets.
+
+## Run it
+
+### Option A: no install (Windows, nothing but PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\serve.ps1
+```
+
+Then open <http://localhost:5173/>. The game is plain ES modules. Three.js comes from a pinned CDN build and
+the photoscanned models and materials stream from Poly Haven's CDN at 1k resolution (roughly 60 MB on first
+load, cached by the browser afterwards), so an internet connection is needed. A loading screen counts the
+assets in.
+
+Any static file server works too (`npx serve .`, `python -m http.server 5173`, VS Code Live Server…).
+Opening `index.html` directly from disk will **not** work because browsers block module scripts on `file://`.
+
+### Option B: Vite (if you have Node 18+)
+
+```powershell
+npm install
+npm run dev        # dev server with hot reload
+npm run build      # static bundle in dist/
+npm run check      # validates the biochemistry graph and mission definitions (no browser needed)
+```
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `W A S D` | Walk along the roads, relative to where you are looking |
+| `Shift` | Run |
+| Look around | Drag the view with the mouse; or click the view once to capture the mouse and look freely (`Esc` releases it); or turn with the arrow keys |
+| `E` | Inspect the nearest plaza (metabolite) or road (enzyme) |
+| `M` | Toggle the minimap |
+| `Tab` | Mission board |
+| `H` | Hint (on missions that allow it) |
+| `T` | Sound on / off |
+| `Q` | Graphics quality: medium (default) → low → high (ambient occlusion + depth of field; needs a strong GPU) |
+| `Esc` | Close dialogs |
+
+## What works
+
+- **Movement on the pathways only.** The explorer can walk only on reaction roads and plaza rings (each plaza
+  is a roundabout around its landmark). The position is projected onto the nearest walkable strip every
+  frame, so every journey is a sequence of real reactions, which is what builds the mental map.
+- **Explorable 3D world** of 26 metabolite plazas and 34 enzyme roads with direction markers (one-way vs
+  reversible), timber signposts listing cofactors, a brick-walled mitochondrion with arched gates where roads
+  cross the membrane, and iron gates toward future worlds. Geography is fixed (`src/data/layout.js`).
+- **Molecule statues.** Every plaza has a ball-and-stick sculpture of its metabolite at the centre, generated
+  from the molecule's SMILES string in `src/data/pathways.js` (a small parser builds the atom graph, a 3D force
+  layout shapes it, CPK-coloured enamel atoms on bronze bonds), slowly turning on a stone pedestal. Glucose is
+  a ring, pyruvate three carbons, glycogen a chain of four rings, acetyl-CoA a long arm: the shape of the stop is
+  the shape of the molecule.
+- **Stylised pastel art direction.** The whole world shares one pastel palette (`src/world/stylized.js`):
+  flat-shaded, solid-colour models rather than photo textures. The terrain is vertex-coloured meadow green
+  with soft patches, sand verges and lilac-grey cliffs; roads are sand, plazas pale stone, buildings cream
+  plaster, terracotta, slate-blue roofs and warm wood. Trees are procedural blob canopies on bent trunks in
+  sage and mint greens with mustard, peach and coral accents (round, tall and conifer species), rocks are
+  jittered polyhedra, shrubs are blob clusters; all instanced. Each stop has a building just outside its ring
+  on the side away from the roads (tower, windmill, lighthouse, station, silo, warehouse, observatory, furnace,
+  bridge, castle, pier). Scanned props (lamps, benches, lanterns, barrels, crates, the pier, gates, doors, the
+  statue) keep their silhouettes but are flattened to a single pastel colour sampled from their textures.
+- **Lush meadow.** About a million curved, tapered grass blades drawn by one instanced shader
+  (`src/world/grass.js`) as clumps of seven: each blade has its own height, arc, twist and phase, bends in
+  layered wind, is shaded dark at the root and bright at the tip, lit against the sun with a translucent
+  back-glow, with golden patches from a noise field. Density is highest along the paths and chunks far from
+  the camera draw fewer clumps, so the near field is solid while the frame stays cheap. Thousands of bright
+  flower dots (white, blue, pink, yellow, red) sit among them. About 520 stylised trees stand in open meadow
+  along the paths and thicker woods beyond.
+- **Lighting and post**: physically based sky with a drifting procedural cloud layer, low warm sun with soft
+  shadows, image-based lighting from the sky, lens flare, distance haze, a reflective lake, then bloom, filmic
+  tone mapping and a colour grade (warm highlights / cool shadows, vignette, grain). The high setting adds
+  ambient occlusion and depth of field.
+- **Camera**: first person only, at eye level with a gentle head bob. Buildings and gates are placed on
+  whichever side of a plaza has clearance from every road, so nothing stands on a path.
+- **Sound design (fully procedural, no audio files)**: wind, birdsong, water near the lake and fountain, fire
+  crackle near the furnace, paced footsteps, UI blips, arrival chimes, wrong-turn buzzes, checkpoint bells, a
+  mission-complete fanfare, and a soft generative music bed. Starts on the first click or keypress.
+- **Minimap**: north-up map of every node and road, highlighted route, blocked roads, visited plazas.
+- **Delivery missions (6)** with route validation on every arrival. Walking a one-way road backwards or
+  crossing a road closed by a deficiency is a wrong turn, with an explanation (e.g. “Pyruvate kinase is
+  one-way… use the bypass: pyruvate carboxylase then PEPCK”).
+  1. *First Delivery* – glucose → pyruvate, fully guided, via the DHAP fork so all ten enzymes are walked.
+  2. *Same Delivery, No Map Lights* – unguided repeat.
+  3. *Fetch NADPH from the Gardens* – glucose → ribose-5-P, must use the G6PD road (hint key available).
+  4. *Stock the Warehouse* – glucose → glycogen, unguided.
+  5. *Through the Mitochondrial Gate* – F1,6-BP → acetyl-CoA, unguided.
+  6. *The Way Back* – pyruvate → glucose through the four gluconeogenesis bypass enzymes.
+- **Clinical mysteries (2)**: a deficiency closes a road (barricade with a pulsing lamp); investigation
+  checkpoints with retrieval questions; a debrief listing mechanism, accumulation, deficit, diversions,
+  triggers and findings. *G6PD deficiency* and *pyruvate kinase deficiency*.
+- **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
+  missions unlocking in order, spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`.
+- **Data-driven biochemistry**: nodes, edges, direction, cofactors, compartments, regulation and deficiencies
+  live in `src/data/`, separate from rendering. `scripts/check-graph.mjs` verifies, among other things, that
+  gluconeogenesis is impossible without the bypass enzymes and that G6PD deficiency cuts off 6-PGL but not R5P.
+
+## Project layout
+
+```
+index.html                 page + import map (three@0.170.0)
+serve.ps1                  zero-dependency static server
+src/main.js                bootstrap, loading screen, main loop, key bindings, adaptive quality
+src/graph.js               connectivity, move validation, BFS routing (runs in Node too)
+src/data/pathways.js       metabolites, reactions, regions  (biochemistry only)
+src/data/layout.js         world coordinates, compartments, lake  (visuals only)
+src/data/deficiencies.js   disorders linked to reaction edges
+src/data/missions.js       delivery + clinical missions, questions
+src/world/assets.js        Poly Haven loader: models, PBR texture sets, per-submesh instancing, progress
+src/world/stylized.js      pastel palette, flat materials, procedural trees / rocks / shrubs, prop flattening
+src/world/materials.js     flat pastel materials for structures, roads and plazas
+src/world/World.js         roads, plazas, walls; walkable-network clamp; highlight / beacon / barrier API
+src/world/terrain.js       heightfield terrain with four blended scanned ground materials
+src/world/grass.js         instanced meadow grass shader and flower dots
+src/world/vegetation.js    meadow assembly, scanned ferns / shrubs / rocks, trees (hero + impostor)
+src/world/landmarks.js     molecule statues, plaza props and buildings
+src/world/molecules.js     SMILES parser, 3D force layout, ball-and-stick builder
+src/world/sky.js           sky, sun, clouds, IBL, lens flare, fog
+src/world/water.js         reflective lake
+src/world/postfx.js        AO, depth of field, bloom, tone mapping, colour grade
+src/world/Character.js     rigged character (Soldier.glb) with primitive fallback
+src/world/Player.js        movement on the network
+src/world/CameraRig.js     third-person camera
+src/audio/sound.js         procedural sound engine
+src/ui/                    HUD, minimap, modals
+src/missions/              mission state machine
+src/progress.js            localStorage progress + spaced review
+scripts/check-graph.mjs    data validation
+```
+
+## Assets and licences
+
+All code, layout and the biochemistry content are original. Runtime assets:
+
+- **Poly Haven** (CC0 1.0, no attribution required): all scanned models and PBR texture sets, streamed from
+  `dl.polyhaven.org` at 1k with the file index from `api.polyhaven.com`. Models: `island_tree_01/02`,
+  `grass_bermuda_01`, `grass_medium_02`, `fern_02`, `shrub_03`, `wild_rooibos_bush`, `flower_gazania`,
+  `boulder_01`, `namaqualand_boulder_02`, `rock_moss_set_01`, `tree_stump_01`, `gothic_statue`,
+  `street_lamp_01/02`, `painted_wooden_bench`, `wooden_lantern_01`, `wooden_crate_01/02`, `wooden_barrels_01`,
+  `wine_barrel_01`, `wooden_bucket_01`, `planter_box_01`, `modular_wooden_pier`, `large_iron_gate`,
+  `large_castle_door`, `barrel_stove`, `stone_fire_pit`. Textures: `aerial_grass_rock`, `forest_ground_04`,
+  `aerial_rocks_02`, `coast_sand_01`, `cobblestone_floor_08`, `sandy_gravel`, `old_stone_wall`,
+  `mossy_stone_wall`, `castle_brick_02_red/white`, `grey_plaster_02`, `clay_roof_tiles`, `roof_slates_02`,
+  `weathered_planks`, `wood_planks_dirt`.
+- **three.js examples** (MIT): `Soldier.glb`, `waternormals.jpg`, lens flare sprites, `cloud.png`,
+  `sprites/circle.png`.
+
+To go further, drop in higher-resolution (2k) texture sets by changing `res` in `src/world/assets.js`, or
+swap any model id in `vegetation.js` / `landmarks.js` for another Poly Haven asset.
+
+## Design notes and deliberate choices
+
+- Reactions with two substrates or two products (aldolase, transketolase/transaldolase, citrate synthase) are
+  modelled as single edges with the partner metabolites listed as co-substrates on the sign. The non-oxidative
+  PPP is simplified to two reversible roads (R5P ⇌ GAP, X5P ⇌ F6P) rather than modelling S7P and E4P.
+- Hexokinase/G6Pase and PFK-1/FBPase-1 are drawn as separate lanes between the same plazas so one-way traffic
+  in each direction is visible.
+- Scanned trees are 1–2 million triangles each, so only four are placed as real geometry; the rest are
+  impostors. Grass is instanced scanned tufts rather than polygon blades.
+- The default graphics setting skips ambient occlusion and depth of field because both re-render the dense
+  scanned scene; they are available on the high setting.
+- The Stanford pathway chart was used only as a biochemical reference.
+
+## What remains for future worlds
+
+- TCA Kingdom, Fatty Acid Factory, Urea Cycle, Amino Acid Islands, Cori Cycle Crossing, Nucleotide Harbor
+  (gates already exist at citrate/acetyl-CoA, lactate, alanine and ribose-5-P).
+- Fructose and galactose entry points; the glycerol-3-phosphate shuttle from DHAP; serine from 3-PG.
+- More disorders: hexokinase deficiency, von Gierke, McArdle, transketolase/thiamine, PDH deficiency, fluoride
+  and arsenic poisoning (data hooks already exist on edges).
+- Mission variety: timed deliveries, “deliver X without passing Y”, free-text enzyme recall at signs.
+- Level-of-detail switching between hero trees and impostors, 2k textures on fast machines, a day/night
+  cycle, weather, gamepad and touch controls, offline bundling of the assets.

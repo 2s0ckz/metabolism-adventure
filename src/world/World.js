@@ -1,0 +1,571 @@
+import * as THREE from 'three';
+import { METABOLITES, REACTIONS, REGIONS, PATHWAY_LABELS } from '../data/pathways.js';
+import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES, WORLD, LAKE } from '../data/layout.js';
+import { nodeById, reactionsBetween } from '../graph.js';
+import { makeLabel } from './labels.js';
+import { buildLandmark, buildGate, structureMaterials } from './landmarks.js';
+import { Terrain, distToSegment } from './terrain.js';
+import { buildLake } from './water.js';
+import { buildVegetation } from './vegetation.js';
+import { loadPBR } from './assets.js';
+
+// subtle road tints per pathway, multiplied with the scanned gravel
+const PATHWAY_COLORS = {
+  glycolysis: 0xf4f0e8, gluconeogenesis: 0xc4d6e8, glycogen: 0xecd4a8, ppp: 0xd8c8ee,
+  shunt: 0xeac2c2, anaerobic: 0xd0d6de, amino: 0xd0d6de, oxidative: 0xeac6ac, tca: 0xeac6ac
+};
+const HIGHLIGHT = 0xffcc4d;
+const NEXT = 0x5ee0c1;
+
+export class World {
+  constructor(scene, renderer, { sunDirection }) {
+    this.scene = scene;
+    this.renderer = renderer;
+    this.sunDirection = sunDirection;
+    this.nodes = new Map();
+    this.edges = new Map();
+    this.animated = [];
+    this.blocked = new Set();
+    this.highlighted = new Set();
+    this.nextEdge = null;
+    this.beaconNode = null;
+    this.time = 0;
+    this.obstacles = [];        // {x,z,r} footprints vegetation must avoid (buildings, gates)
+    this.obstacleSources = [];
+    this.buildTerrain();
+  }
+
+  /** Loads scanned materials, then lays out roads, plazas, walls and vegetation. */
+  async init() {
+    this.M = structureMaterials();
+    this.lake = buildLake(this.scene, LAKE, this.sunDirection, { hideInReflection: () => (this.vegetation ? [this.vegetation.group] : []) });
+    this.buildRoads();
+    this.buildNodes();
+    this.buildCompartments();
+    this.buildRegionTints();
+    // building footprints are known once the landmark builders have run their async setup
+    await new Promise((r) => setTimeout(r, 0));
+        await new Promise((r) => setTimeout(r, 50));
+    for (const { group, landmark } of this.obstacleSources) {
+      for (const o of landmark.userData.obstacles || []) this.obstacles.push({ x: group.position.x + o.x, z: group.position.z + o.z, r: o.r });
+    }
+    this.vegetation = await buildVegetation(this.scene, this.renderer, this.terrain, (x, z, margin) => this.isClear(x, z, margin), { sunDirection: this.sunDirection });
+    return this;
+  }
+
+  // ---------------------------------------------------------------- terrain
+  buildTerrain() {
+    const nodes = Object.values(NODE_POSITIONS);
+    const segments = REACTIONS.map((r) => ({ a: NODE_POSITIONS[r.from], b: NODE_POSITIONS[r.to] }));
+    for (const c of COMPARTMENTS) {
+      const n = 24;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        nodes.push({ x: c.center.x + Math.cos(a) * c.radius, z: c.center.z + Math.sin(a) * c.radius });
+      }
+    }
+    this.terrain = new Terrain({ size: WORLD.size, network: { nodes, segments }, lake: LAKE });
+    this.scene.add(this.terrain.mesh);
+  }
+
+  heightAt(x, z) { return this.terrain.heightAt(x, z); }
+
+  isClear(x, z, margin = 2) {
+    for (const n of this.nodes.values()) if (Math.hypot(n.pos.x - x, n.pos.z - z) < WORLD.plazaRadius + 1.5 + margin) return false;
+    for (const e of this.edges.values()) {
+      const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
+      if (distToSegment(x, z, a, b) < e.width / 2 + 1.2 + margin) return false;
+    }
+    for (const c of COMPARTMENTS) {
+      const d = Math.hypot(x - c.center.x, z - c.center.z);
+      if (d > c.radius - 3.5 - margin && d < c.radius + 1.5 + margin) return false;
+    }
+    for (const o of this.obstacles) if (Math.hypot(x - o.x, z - o.z) < o.r + margin) return false;
+    return true;
+  }
+
+  nodePos(id) {
+    const p = NODE_POSITIONS[id];
+    return new THREE.Vector3(p.x, 0, p.z);
+  }
+
+  // ---------------------------------------------------------------- roads
+  buildRoads() {
+    const M = this.M;
+    for (const r of REACTIONS) {
+      const a = this.nodePos(r.from);
+      const b = this.nodePos(r.to);
+      const dir = b.clone().sub(a);
+      const len = dir.length();
+      dir.normalize();
+      const right = new THREE.Vector3(-dir.z, 0, dir.x);
+      const opposite = reactionsBetween(r.from, r.to).filter((o) => o.id !== r.id && o.from === r.to);
+      const lane = opposite.length ? 1.8 : 0;
+      const offset = right.clone().multiplyScalar(lane);
+      const mid = a.clone().add(b).multiplyScalar(0.5).add(offset);
+      const yaw = Math.atan2(dir.x, dir.z);
+      const group = new THREE.Group();
+
+      const color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
+      const roadMat = M.road.clone();
+      roadMat.color.setHex(color);
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
+        if (roadMat[k]) { roadMat[k] = roadMat[k].clone(); roadMat[k].repeat.set(1, len / 6); roadMat[k].needsUpdate = true; }
+      }
+      const width = r.pathway === 'glycolysis' ? WORLD.roadWidth + 1.0 : WORLD.roadWidth;
+      const roadLen = len - WORLD.plazaRadius * 1.2;
+      const road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, roadLen, 1, 1, 8), roadMat);
+      road.position.copy(mid);
+      road.position.y = 0.09;
+      road.rotation.y = yaw;
+      road.receiveShadow = true;
+      group.add(road);
+
+      for (const side of [-1, 1]) {
+        const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, roadLen), M.kerb);
+        kerb.position.copy(mid).add(right.clone().multiplyScalar(side * (width / 2 + 0.16)));
+        kerb.position.y = 0.15;
+        kerb.rotation.y = yaw;
+        kerb.receiveShadow = true;
+        kerb.castShadow = true;
+        group.add(kerb);
+      }
+
+      // painted direction markers
+      const arrows = [];
+      const arrowMat = new THREE.MeshStandardMaterial({ color: 0xbfb6a4, roughness: 0.95 });
+      const usable = len - WORLD.plazaRadius * 2.4;
+      const count = Math.max(1, Math.floor(usable / 6));
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.5) / count;
+        const pos = a.clone().add(dir.clone().multiplyScalar(WORLD.plazaRadius * 1.2 + usable * t)).add(offset);
+        const arrow = this.makeArrow(arrowMat, r.reversible);
+        arrow.position.copy(pos);
+        arrow.position.y = 0.19;
+        arrow.rotation.y = yaw;
+        group.add(arrow);
+        arrows.push(arrow);
+      }
+
+      // enzyme sign on a timber post
+      const subBits = [];
+      if (r.inputs?.length) subBits.push(r.inputs.join(', ') + ' in');
+      if (r.outputs?.length) subBits.push(r.outputs.join(', ') + ' out');
+      const sign = makeLabel(r.enzyme, {
+        fontSize: 34, scale: 0.0075, maxWidth: 700, sub: subBits.join(' · ') || undefined,
+        bg: 'rgba(28, 32, 40, 0.84)', border: r.reversible ? 'rgba(94,224,193,0.9)' : 'rgba(255,140,140,0.9)', color: '#fff'
+      });
+      sign.position.copy(mid).add(right.clone().multiplyScalar(width / 2 + 1.7));
+      sign.position.y = 2.5;
+      group.add(sign);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.16), M.planksDark);
+      post.position.copy(sign.position);
+      post.position.y = 1.15;
+      post.castShadow = true;
+      group.add(post);
+
+      const barrier = this.makeBarrier(r.enzyme);
+      barrier.position.copy(mid);
+      barrier.rotation.y = yaw;
+      barrier.visible = false;
+      group.add(barrier);
+
+      const flowMat = new THREE.MeshStandardMaterial({ color: NEXT, emissive: NEXT, emissiveIntensity: 2.2, transparent: true, opacity: 0.95 });
+      const flow = [];
+      for (let i = 0; i < 6; i++) {
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), flowMat);
+        dot.visible = false;
+        group.add(dot);
+        flow.push(dot);
+      }
+
+      this.scene.add(group);
+      this.edges.set(r.id, { data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width });
+    }
+  }
+
+  makeArrow(material, reversible) {
+    const g = new THREE.Group();
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3), material);
+    cone.rotation.x = Math.PI / 2;
+    cone.position.z = reversible ? 0.9 : 0;
+    g.add(cone);
+    if (reversible) {
+      const back = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3), material);
+      back.rotation.x = -Math.PI / 2;
+      back.position.z = -0.9;
+      g.add(back, new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.1, 1.2), material));
+    } else {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.1, 1.2), material);
+      bar.position.z = -1.0;
+      g.add(bar);
+    }
+    g.scale.set(0.85, 0.12, 0.85);
+    return g;
+  }
+
+  makeBarrier(enzymeName) {
+    const g = new THREE.Group();
+    const stripe = new THREE.MeshStandardMaterial({ color: 0xd93a2f, roughness: 0.55 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.55 });
+    for (let i = -2; i <= 2; i++) {
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.4, 0.3), i % 2 ? white : stripe);
+      seg.position.set(i * 0.9, 1.1, 0);
+      seg.castShadow = true;
+      g.add(seg);
+    }
+    for (const x of [-2.3, 2.3]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.3, 0.2), this.M.ironDark);
+      leg.position.set(x, 0.65, 0);
+      g.add(leg);
+    }
+    const lamp = new THREE.PointLight(0xff3020, 6, 14, 2);
+    lamp.position.set(0, 1.8, 0);
+    g.add(lamp);
+    g.userData.lamp = lamp;
+    const label = makeLabel('ROAD CLOSED', { fontSize: 44, scale: 0.008, sub: enzymeName + ' deficient', bg: 'rgba(160, 20, 20, 0.92)', border: '#ffffff', color: '#fff', subColor: '#ffd6d6' });
+    label.position.y = 3.4;
+    g.add(label);
+    return g;
+  }
+
+  // ---------------------------------------------------------------- plazas
+  buildNodes() {
+    const M = this.M;
+    const ringGeo = new THREE.TorusGeometry(WORLD.plazaRadius + 0.3, 0.22, 10, 64);
+    for (const m of METABOLITES) {
+      const pos = this.nodePos(m.id);
+      const region = REGIONS[m.region];
+      const group = new THREE.Group();
+      group.position.copy(pos);
+      group.position.y = Math.min(0, this.heightAt(pos.x, pos.z));
+
+      const plaza = new THREE.Mesh(new THREE.CylinderGeometry(WORLD.plazaRadius, WORLD.plazaRadius + 0.5, 0.4, 48), M.cobble);
+      plaza.position.y = 0.2;
+      plaza.receiveShadow = true;
+      plaza.castShadow = true;
+      group.add(plaza);
+
+      // stone kerb ring with a thin metal inlay in the region colour
+      const kerbMat = M.kerb;
+      const kerb = new THREE.Mesh(new THREE.TorusGeometry(WORLD.plazaRadius + 0.35, 0.3, 10, 64), kerbMat);
+      kerb.rotation.x = Math.PI / 2;
+      kerb.position.y = 0.3;
+      kerb.receiveShadow = true;
+      group.add(kerb);
+      // a thin weathered-bronze inlay carries the region colour without glowing
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(region.color).lerp(new THREE.Color(0x5a5248), 0.6), roughness: 0.6, metalness: 0.7 }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.6;
+      ring.scale.set(1, 1, 0.2);
+      group.add(ring);
+
+      // buildings and gates go where there is clearance from every road
+      const dirs = this.clearDirections(m.id, pos);
+      const gateDir = m.gateway ? dirs.find((d) => d.ok(6.6, 3.2)) || dirs[0] : null;
+      const away = dirs.find((d) => d.ok(10.5, 4.2) && (!gateDir || d.v.dot(gateDir.v) < 0.3)) || null;
+      const landmark = buildLandmark(m.landmark, region.color, { smiles: m.smiles, seed: m.id.length * 7 + m.name.length, away: away ? { x: away.v.x, z: away.v.z } : null });
+      landmark.position.y = 0.4;
+      group.add(landmark);
+      this.animated.push(landmark);
+      this.obstacleSources.push({ group, landmark });
+
+      if (m.gateway && gateDir) {
+        const gd = gateDir.v;
+        const gate = buildGate(m.gateway);
+        gate.position.set(gd.x * 6.6, 0.4, gd.z * 6.6);
+        gate.rotation.y = Math.atan2(gd.x, gd.z);
+        group.add(gate);
+        const gateLabel = makeLabel(`→ ${m.gateway}`, { fontSize: 34, scale: 0.008, sub: 'coming in a future world', bg: 'rgba(60,64,80,0.9)', border: '#aab2c4', color: '#e7ecf5' });
+        gateLabel.position.set(gd.x * 6.6, 7.2, gd.z * 6.6);
+        group.add(gateLabel);
+        this.obstacles.push({ x: pos.x + gd.x * 6.6, z: pos.z + gd.z * 6.6, r: 4 });
+      }
+
+      const sign = makeLabel(m.name, {
+        fontSize: 54, scale: 0.0115, maxWidth: 900, sub: `${m.abbr} · ${region.name}`,
+        bg: 'rgba(16, 20, 28, 0.9)', border: '#' + region.color.toString(16).padStart(6, '0'), color: '#fff'
+      });
+      sign.position.y = 10.5;
+      group.add(sign);
+
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 2.6, 46, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: HIGHLIGHT, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      beacon.position.y = 23;
+      beacon.visible = false;
+      group.add(beacon);
+      const beaconRing = new THREE.Mesh(new THREE.TorusGeometry(WORLD.plazaRadius + 1.3, 0.3, 8, 56), new THREE.MeshStandardMaterial({ color: HIGHLIGHT, emissive: HIGHLIGHT, emissiveIntensity: 2.5 }));
+      beaconRing.rotation.x = Math.PI / 2;
+      beaconRing.position.y = 0.45;
+      beaconRing.visible = false;
+      group.add(beaconRing);
+
+      this.scene.add(group);
+      this.nodes.set(m.id, { data: m, pos, group, ring, beacon, beaconRing, landmark, sign });
+    }
+  }
+
+  /**
+   * Candidate directions around a plaza, best clearance first. Each has
+   * `ok(dist, radius)`: true when a footprint of that radius placed `dist`
+   * out along the direction stays off every road, plaza and wall.
+   */
+  clearDirections(nodeId, pos) {
+    const roads = [];
+    for (const r of REACTIONS) {
+      const a = NODE_POSITIONS[r.from], b = NODE_POSITIONS[r.to];
+      const width = r.pathway === 'glycolysis' ? WORLD.roadWidth + 1.0 : WORLD.roadWidth;
+      roads.push({ a, b, half: width / 2 + 0.8 });
+    }
+    const clearance = (x, z, radius) => {
+      let min = Infinity;
+      for (const rd of roads) min = Math.min(min, distToSegment(x, z, rd.a, rd.b) - rd.half - radius);
+      for (const [id, p] of Object.entries(NODE_POSITIONS)) if (id !== nodeId) min = Math.min(min, Math.hypot(x - p.x, z - p.z) - WORLD.plazaRadius - radius);
+      for (const c of COMPARTMENTS) {
+        const d = Math.hypot(x - c.center.x, z - c.center.z);
+        min = Math.min(min, Math.abs(d - c.radius) - 2 - radius);
+      }
+      return min;
+    };
+    const out = [];
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const v = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const score = clearance(pos.x + v.x * 10.5, pos.z + v.z * 10.5, 4.2);
+      out.push({ v, score, ok: (dist, radius) => clearance(pos.x + v.x * dist, pos.z + v.z * dist, radius) >= 0 });
+    }
+    return out.sort((p, q) => q.score - p.score);
+  }
+
+  // ---------------------------------------------------------------- walls
+  buildCompartments() {
+    const M = this.M;
+    for (const c of COMPARTMENTS) {
+      const centre = new THREE.Vector3(c.center.x, 0, c.center.z);
+      const gates = [];
+      for (const e of this.edges.values()) {
+        for (const p of segmentCircle(e.a, e.b, centre, c.radius)) gates.push(p.add(e.offset));
+      }
+      const n = Math.round(c.radius * 2.2);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        for (const [rad, mat, h, w] of [[c.radius, M.brickRed, 3.4, 1.1], [c.radius - 2.4, M.stone, 2.2, 0.8]]) {
+          const p = new THREE.Vector3(centre.x + Math.cos(a) * rad, 0, centre.z + Math.sin(a) * rad);
+          if (gates.some((g) => g.distanceTo(p) < 4.8)) continue;
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, w), mat);
+          seg.position.copy(p);
+          seg.position.y = h / 2;
+          seg.rotation.y = -a + Math.PI / 2;
+          seg.castShadow = true;
+          seg.receiveShadow = true;
+          this.scene.add(seg);
+        }
+      }
+      for (const g of gates) {
+        const dirOut = g.clone().sub(centre).normalize();
+        const arch = new THREE.Group();
+        arch.position.copy(g);
+        arch.rotation.y = Math.atan2(dirOut.x, dirOut.z);
+        for (const x of [-3.4, 3.4]) {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), M.brickRed);
+          pillar.position.set(x, 3.2, 0);
+          pillar.castShadow = true;
+          arch.add(pillar);
+        }
+        const top = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.9, 1.3), M.brickRed);
+        top.position.y = 6.6;
+        top.castShadow = true;
+        arch.add(top);
+        const lbl = makeLabel('Mitochondrial membrane', { fontSize: 30, scale: 0.008, sub: 'pyruvate carrier · double membrane', bg: 'rgba(90,40,30,0.9)', border: '#f0b58c' });
+        lbl.position.y = 8.6;
+        arch.add(lbl);
+        this.scene.add(arch);
+      }
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(c.radius - 0.5, 64), new THREE.MeshStandardMaterial({ color: 0xa5614a, transparent: true, opacity: 0.22, depthWrite: false, roughness: 1 }));
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(centre.x, 0.03, centre.z);
+      this.scene.add(floor);
+    }
+  }
+
+  buildRegionTints() {
+    for (const patch of REGION_PATCHES) {
+      const region = REGIONS[patch.region];
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(patch.radius, 48),
+        new THREE.MeshStandardMaterial({ color: region.color, transparent: true, opacity: 0.05, roughness: 1, depthWrite: false })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(patch.center.x, 0.02, patch.center.z);
+      this.scene.add(disc);
+    }
+  }
+
+  // ---------------------------------------------------------------- state API
+  setBlocked(reactionIds) {
+    this.blocked = new Set(reactionIds);
+    for (const [id, e] of this.edges) {
+      const on = this.blocked.has(id);
+      e.barrier.visible = on;
+      e.roadMat.color.setHex(on ? 0x8a5a5a : e.baseColor);
+    }
+  }
+
+  setRoute(edgeIds, nextEdgeId) {
+    this.highlighted = new Set(edgeIds);
+    this.nextEdge = nextEdgeId;
+    for (const [id, e] of this.edges) {
+      const hi = this.highlighted.has(id);
+      const next = id === nextEdgeId;
+      e.roadMat.color.setHex(this.blocked.has(id) ? 0x8a5a5a : hi ? HIGHLIGHT : e.baseColor);
+      e.roadMat.emissive.setHex(hi ? HIGHLIGHT : 0x000000);
+      e.roadMat.emissiveIntensity = next ? 0.35 : hi ? 0.14 : 0;
+      for (const d of e.flow) d.visible = next;
+    }
+  }
+
+  setBeacon(nodeId) {
+    if (this.beaconNode && this.nodes.has(this.beaconNode)) {
+      const n = this.nodes.get(this.beaconNode);
+      n.beacon.visible = false;
+      n.beaconRing.visible = false;
+    }
+    this.beaconNode = nodeId;
+    if (nodeId && this.nodes.has(nodeId)) {
+      const n = this.nodes.get(nodeId);
+      n.beacon.visible = true;
+      n.beaconRing.visible = true;
+    }
+  }
+
+  setQuality(q) { this.vegetation?.setQuality(q); }
+
+  // ---------------------------------------------------------------- queries
+  nearestNode(p, maxDist = Infinity) {
+    let best = null, bestD = maxDist;
+    for (const n of this.nodes.values()) {
+      const d = Math.hypot(n.pos.x - p.x, n.pos.z - p.z);
+      if (d < bestD) { bestD = d; best = n; }
+    }
+    return best ? { node: best, dist: bestD } : null;
+  }
+
+  nearestEdge(p, maxDist = Infinity) {
+    let best = null, bestD = maxDist;
+    for (const e of this.edges.values()) {
+      const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
+      const d = distToSegment(p.x, p.z, a, b);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best ? { edge: best, dist: bestD } : null;
+  }
+
+  /**
+   * Project a point onto the walkable network (plaza rings and road strips).
+   * Plazas are roundabouts: the landmark in the middle is kept clear.
+   */
+  clampToNetwork(x, z) {
+    let best = null, bestD = Infinity;
+    const plazaR = WORLD.plazaRadius + 0.2;
+    const inner = WORLD.plazaInner;
+    for (const n of this.nodes.values()) {
+      const dx = x - n.pos.x, dz = z - n.pos.z;
+      const d = Math.hypot(dx, dz) || 1e-6;
+      if (d <= plazaR) {
+        if (d >= inner) return { x, z, onNode: n.data.id };
+        return { x: n.pos.x + dx / d * inner, z: n.pos.z + dz / d * inner, onNode: n.data.id };
+      }
+      const over = d - plazaR;
+      if (over < bestD) { bestD = over; best = { x: n.pos.x + dx / d * plazaR, z: n.pos.z + dz / d * plazaR }; }
+    }
+    for (const e of this.edges.values()) {
+      const ax = e.a.x + e.offset.x, az = e.a.z + e.offset.z;
+      const bx = e.b.x + e.offset.x, bz = e.b.z + e.offset.z;
+      const abx = bx - ax, abz = bz - az;
+      const len2 = abx * abx + abz * abz;
+      let t = ((x - ax) * abx + (z - az) * abz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const cx = ax + abx * t, cz = az + abz * t;
+      const lx = x - cx, lz = z - cz;
+      const lat = Math.hypot(lx, lz) || 1e-6;
+      const half = e.width / 2 + 0.15;
+      if (lat <= half) {
+        const insideLandmark = [...this.nodes.values()].find((n) => Math.hypot(x - n.pos.x, z - n.pos.z) < inner);
+        if (!insideLandmark) return { x, z, onEdge: e.data.id };
+        const dx = x - insideLandmark.pos.x, dz = z - insideLandmark.pos.z, d = Math.hypot(dx, dz) || 1e-6;
+        return { x: insideLandmark.pos.x + dx / d * inner, z: insideLandmark.pos.z + dz / d * inner, onNode: insideLandmark.data.id };
+      }
+      const over = lat - half;
+      if (over < bestD) { bestD = over; best = { x: cx + lx / lat * half, z: cz + lz / lat * half }; }
+    }
+    return best || { x, z };
+  }
+
+  lakeDistance(p) {
+    return Math.max(0, Math.hypot(p.x - LAKE.x, p.z - LAKE.z) - LAKE.r);
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt, playerPos, cameraPos) {
+    this.time += dt;
+    const t = this.time;
+    for (const obj of this.animated) obj.userData.animate?.(t);
+    this.lake?.update(dt, cameraPos);
+    this.vegetation?.update(dt, t, cameraPos);
+
+    if (this.beaconNode && this.nodes.has(this.beaconNode)) {
+      const n = this.nodes.get(this.beaconNode);
+      n.beaconRing.scale.setScalar(1 + Math.sin(t * 3) * 0.08);
+      n.beacon.material.opacity = 0.14 + Math.sin(t * 2) * 0.06;
+    }
+    if (this.nextEdge && this.edges.has(this.nextEdge)) {
+      const e = this.edges.get(this.nextEdge);
+      const start = WORLD.plazaRadius, usable = e.len - WORLD.plazaRadius * 2;
+      e.flow.forEach((d, i) => {
+        const f = ((t * 0.35 + i / e.flow.length) % 1);
+        d.position.copy(e.a).add(e.dir.clone().multiplyScalar(start + usable * f)).add(e.offset);
+        d.position.y = 0.6 + Math.sin(f * Math.PI) * 0.4;
+      });
+    }
+    for (const id of this.blocked) {
+      const e = this.edges.get(id);
+      if (e) e.barrier.userData.lamp.intensity = 4 + Math.sin(t * 6) * 3;
+    }
+    if (cameraPos) {
+      this.signTimer = (this.signTimer || 0) + dt;
+      if (this.signTimer > 0.1) {
+        this.signTimer = 0;
+        for (const e of this.edges.values()) {
+          const d = cameraPos.distanceTo(e.sign.position);
+          e.sign.material.opacity = 1 - smooth(38, 70, d);
+          e.sign.visible = e.sign.material.opacity > 0.02;
+        }
+        for (const n of this.nodes.values()) {
+          const d = cameraPos.distanceTo(n.group.position);
+          n.sign.material.opacity = 1 - smooth(90, 150, d);
+          n.sign.visible = n.sign.material.opacity > 0.02;
+        }
+      }
+    }
+  }
+}
+
+function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+
+function segmentCircle(a, b, c, r) {
+  const d = b.clone().sub(a);
+  const f = a.clone().sub(c);
+  const A = d.dot(d), B = 2 * f.dot(d), C = f.dot(f) - r * r;
+  let disc = B * B - 4 * A * C;
+  if (disc < 0) return [];
+  disc = Math.sqrt(disc);
+  const out = [];
+  for (const t of [(-B - disc) / (2 * A), (-B + disc) / (2 * A)]) {
+    if (t >= 0 && t <= 1) out.push(a.clone().add(d.clone().multiplyScalar(t)));
+  }
+  return out;
+}
+
+export { PATHWAY_COLORS, PATHWAY_LABELS, nodeById, loadPBR };

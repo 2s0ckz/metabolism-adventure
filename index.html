@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Metabolism Adventure — Glycolysis Valley</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23ffcc4d'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%235fae63'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="mission-panel" class="panel">
+      <div class="panel-title">
+        <span id="mission-name">Free exploration</span>
+        <button id="btn-missions" class="chip" title="Mission board (Tab)">Missions</button>
+      </div>
+      <div id="mission-objective" class="muted">Follow the reaction roads through Glycolysis Valley. Press <kbd>E</kbd> near a sign to read it.</div>
+      <ol id="mission-route" class="route"></ol>
+      <div id="mission-stats" class="muted small"></div>
+      <div class="panel-actions">
+        <button id="btn-hint" class="chip" hidden>Hint (H)</button>
+        <button id="btn-abandon" class="chip danger" hidden>Abandon</button>
+      </div>
+    </div>
+
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="260" height="260"></canvas>
+      <div class="minimap-caption">Minimap <kbd>M</kbd></div>
+    </div>
+
+    <div id="location-bar">
+      <div id="location-name">Glycolysis Valley</div>
+      <div id="location-detail" class="muted">Approach a plaza or a road to see what it is.</div>
+    </div>
+
+    <div id="controls-hint" class="muted small">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp;·&nbsp; <kbd>Shift</kbd> run &nbsp;·&nbsp; look: drag the view, or click it to capture the mouse (<kbd>Esc</kbd> frees it), or <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> &nbsp;·&nbsp; <kbd>E</kbd> inspect &nbsp;·&nbsp; <kbd>M</kbd> minimap &nbsp;·&nbsp; <kbd>Tab</kbd> missions &nbsp;·&nbsp; <kbd>H</kbd> hint
+    </div>
+
+    <div id="toast-area"></div>
+
+    <div id="settings-bar">
+      <button id="btn-sound" class="chip">🔊 Sound (T)</button>
+      <button id="btn-quality" class="chip">✨ Graphics (Q)</button>
+    </div>
+  </div>
+
+  <!-- Inspect card (shown when pressing E) -->
+  <div id="inspect-card" class="card" hidden>
+    <button class="close" data-close>&times;</button>
+    <div id="inspect-content"></div>
+  </div>
+
+  <!-- Modal (mission board, checkpoints, debrief) -->
+  <div id="modal-backdrop" hidden>
+    <div id="modal" class="card modal">
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <div id="loading">
+    <div class="loading-inner">
+      <h1>Metabolism Adventure</h1>
+      <p>Loading Glycolysis Valley…</p>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
