@@ -9,6 +9,7 @@ import { HUD } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
 import { setModalListener, isModalOpen, closeModal } from './ui/modal.js';
 import { MissionManager } from './missions/MissionManager.js';
+import { Cargo } from './missions/Cargo.js';
 import { sound } from './audio/sound.js';
 import { progress as assetProgress } from './world/assets.js';
 import { WORLD, NODE_POSITIONS } from './data/layout.js';
@@ -54,7 +55,9 @@ const input = new Input(renderer.domElement, { joystick: document.getElementById
 input.pointerLockWanted = !IS_TOUCH;
 const hud = new HUD();
 const minimap = new Minimap(document.getElementById('minimap'));
-const missions = new MissionManager({ world, player, hud, sound });
+scene.add(camera);                       // so the carried molecule (a child of the camera) renders
+const cargo = new Cargo(scene, camera);
+const missions = new MissionManager({ world, player, hud, sound, cargo });
 const postfx = setupPostFX(renderer, scene, camera);
 camera.fov = 68;
 camera.updateProjectionMatrix();
@@ -121,6 +124,7 @@ document.getElementById('btn-abandon').addEventListener('click', () => missions.
 
 function inspectNearby() {
   if (hud.inspectOpen) { hud.hideInspect(); return; }
+  if (missions.interact()) return;        // pick up / deliver takes priority over reading signs
   const near = world.nearestNode(player.position, 8);
   if (near) { hud.showInspectNode(near.node.data.id, world.blocked); sound.play('open'); return; }
   const edge = world.nearestEdge(player.position, 4);
@@ -191,6 +195,7 @@ function frame() {
   if (locTimer > 0.15) {
     locTimer = 0;
     updateLocation();
+    if (!missions.interaction()) hud.clearPromptLabel();
     minimap.draw(player.position, rig.facingHeading, missions.mapState());
   }
   postfx.render(dt);
@@ -202,4 +207,4 @@ document.getElementById('loading').classList.add('hide');
 frame();
 
 // expose for debugging / automated checks
-window.__game = { world, player, missions, rig, camera, scene, renderer, sky, postfx, sound };
+window.__game = { world, player, missions, rig, camera, scene, renderer, sky, postfx, sound, cargo };

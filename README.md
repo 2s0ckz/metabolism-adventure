@@ -91,6 +91,10 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   crackle near the furnace, paced footsteps, UI blips, arrival chimes, wrong-turn buzzes, checkpoint bells, a
   mission-complete fanfare, and a soft generative music bed. Starts on the first click or keypress.
 - **Minimap**: north-up map of every node and road, highlighted route, blocked roads, visited plazas.
+- **Carry the molecule.** On a delivery the starting metabolite sits on a glowing pad; pick it up with `E`
+  and it floats in your hands. Every enzyme road you walk transforms what you carry into the product (with a
+  burst and a note of the cofactors in and out), so the molecule in your hands is always what you really have.
+  The destination shows a delivery pad with a translucent ghost of the product due; set it down there to finish.
 - **Delivery missions (6)** with route validation on every arrival. Walking a one-way road backwards or
   crossing a road closed by a deficiency is a wrong turn, with an explanation (e.g. “Pyruvate kinase is
   one-way… use the bypass: pyruvate carboxylase then PEPCK”).

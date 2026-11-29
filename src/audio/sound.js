@@ -232,6 +232,15 @@ class SoundEngine {
         [392, 523, 659].forEach((f, i) => this.tone({ freq: f, type: 'triangle', attack: 0.01 + i * 0.1, hold: 0.1, release: 0.6, peak: 0.13 }));
         break;
       case 'hint': this.tone({ freq: 1047, type: 'sine', hold: 0.04, release: 0.5, peak: 0.1 }); this.tone({ freq: 1319, type: 'sine', attack: 0.12, hold: 0.04, release: 0.5, peak: 0.08 }); break;
+      case 'pickup':
+        this.tone({ freq: 440, type: 'triangle', hold: 0.05, release: 0.25, peak: 0.14, slideTo: 880, slideTime: 0.12 });
+        this.tone({ freq: 1320, type: 'sine', attack: 0.1, hold: 0.05, release: 0.4, peak: 0.08 });
+        break;
+      case 'transform':
+        // a shimmer: quick rising arpeggio with a soft bell on top
+        [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => this.tone({ freq: f, type: 'sine', attack: 0.005 + i * 0.045, hold: 0.03, release: 0.5, peak: 0.07 }));
+        this.tone({ freq: 2093, type: 'sine', attack: 0.3, hold: 0.05, release: 0.9, peak: 0.05 });
+        break;
       default: break;
     }
   }

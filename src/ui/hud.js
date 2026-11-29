@@ -37,6 +37,23 @@ export class HUD {
 
   setStats(text) { this.el.stats.textContent = text; }
 
+  /** Action prompt above the location bar ("Pick up Glucose"), or null to hide. */
+  setPrompt(text) {
+    const el = document.getElementById('prompt');
+    if (!el) return;
+    if (!text) { el.hidden = true; return; }
+    const html = `<kbd>E</kbd> ${text}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.hidden = false;
+    const tb = document.getElementById('tb-inspect');
+    if (tb) tb.querySelector('span').textContent = text.split(' ')[0];
+  }
+
+  clearPromptLabel() {
+    const tb = document.getElementById('tb-inspect');
+    if (tb) tb.querySelector('span').textContent = 'Inspect';
+  }
+
   setLocation(name, detail) {
     if (this.el.locName.textContent !== name) this.el.locName.textContent = name;
     if (this.el.locDetail.innerHTML !== detail) this.el.locDetail.innerHTML = detail;

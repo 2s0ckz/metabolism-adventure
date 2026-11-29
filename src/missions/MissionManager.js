@@ -8,11 +8,12 @@ import { showDialog, askQuestion, showCustom, closeModal } from '../ui/modal.js'
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class MissionManager {
-  constructor({ world, player, hud, sound }) {
+  constructor({ world, player, hud, sound, cargo }) {
     this.world = world;
     this.player = player;
     this.hud = hud;
     this.sound = sound || { play() {} };
+    this.cargo = cargo;      // the molecule you carry on deliveries
     this.active = null;       // { mission, current, visited, wrongTurns, startTime, doneReactions, checkpointIndex, correct, total }
     this.insideNode = null;   // node the player currently stands on
     this.hintTimer = 0;
@@ -75,15 +76,20 @@ export class MissionManager {
     this.active = {
       mission, blocked, current: mission.start, visited: [mission.start], visitedSet: new Set([mission.start]),
       wrongTurns: 0, startTime: performance.now(), doneReactions: new Set(), checkpointIndex: 0, correct: 0, total: 0,
-      log: []
+      log: [], phase: mission.type === 'delivery' ? 'pickup' : 'investigate'
     };
+    if (mission.type === 'delivery' && this.cargo) {
+      this.cargo.spawnAt(mission.start, mission.start);
+      this.cargo.showDropoff(mission.target, mission.target);
+    }
     const p = NODE_POSITIONS[mission.start];
     this.hud.flashFade(() => {
-      this.player.teleport(p.x, p.z + WORLD.plazaInner + 0.9);
+      // spawn on the ring right beside the pick-up pad
+      this.player.teleport(p.x + WORLD.plazaInner + 0.9, p.z + 2.2);
       this.insideNode = mission.start;
     });
     await showDialog(`<h2>${mission.title}</h2><p>${mission.intro}</p>` +
-      (mission.type === 'delivery' ? `<p class="muted small">Start: <b>${nodeById[mission.start].name}</b> · Destination: <b>${nodeById[mission.target].name}</b>${mission.requiredReactions ? ` · Must use: ${mission.requiredReactions.map((r) => reactionById[r].enzyme).join(', ')}` : ''}</p>` :
+      (mission.type === 'delivery' ? `<p class="muted small">Start: <b>${nodeById[mission.start].name}</b> · Destination: <b>${nodeById[mission.target].name}</b>${mission.requiredReactions ? ` · Must use: ${mission.requiredReactions.map((r) => reactionById[r].enzyme).join(', ')}` : ''}</p><p class="small">Pick the molecule up from the glowing pad (<kbd>E</kbd>), walk it along the enzyme roads (each enzyme transforms what you carry), and set it down on the delivery pad at the destination.</p>` :
         `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p>`),
       [{ label: 'Go', value: true }]);
     this.sound.play('start');
@@ -103,7 +109,43 @@ export class MissionManager {
     this.world.setBlocked([]);
     this.world.setRoute([], null);
     this.world.setBeacon(null);
+    this.cargo?.clear();
+    this.hud.setPrompt(null);
     this.active = null;
+  }
+
+  /** What E / the touch button would do right now, or null. */
+  interaction() {
+    const a = this.active;
+    if (!a || a.mission.type !== 'delivery' || !this.cargo) return null;
+    const p = this.player.position;
+    if (a.phase === 'pickup' && this.cargo.canPickUp(p)) return { kind: 'pickup', label: `Pick up ${nodeById[a.mission.start].name}` };
+    if (a.phase === 'carry' && a.current === a.mission.target && this.cargo.canDeliver(p, a.mission.target)) {
+      const required = a.mission.requiredReactions || [];
+      if (required.every((r) => a.doneReactions.has(r))) return { kind: 'deliver', label: `Deliver ${nodeById[a.mission.target].name}` };
+    }
+    return null;
+  }
+
+  /** Returns true when the key press was consumed by a pick-up or delivery. */
+  interact() {
+    const it = this.interaction();
+    if (!it) return false;
+    const a = this.active;
+    if (it.kind === 'pickup') {
+      this.cargo.pickUp();
+      a.phase = 'carry';
+      a.startTime = performance.now();
+      this.sound.play('pickup');
+      this.hud.toast(`You are carrying <b>${nodeById[a.mission.start].name}</b>. Follow the enzyme roads to <b>${nodeById[a.mission.target].name}</b>.`, 'ok', 4500);
+      this.refreshGuidance();
+      this.updateHud();
+    } else if (it.kind === 'deliver') {
+      a.phase = 'done';
+      this.cargo.deliver();
+      this.completeDelivery();
+    }
+    return true;
   }
 
   // ------------------------------------------------------------ per-frame
@@ -121,7 +163,10 @@ export class MissionManager {
     if (this.active) {
       const t = (performance.now() - this.active.startTime) / 1000;
       this.hud.setStats(`Time ${fmtTime(t)} · Wrong turns ${this.active.wrongTurns}`);
+      const it = this.interaction();
+      this.hud.setPrompt(it ? it.label : null);
     }
+    this.cargo?.update(dt);
   }
 
   onArrive(nodeId) {
@@ -134,6 +179,11 @@ export class MissionManager {
   // ------------------------------------------------------------ delivery
   arriveDelivery(nodeId) {
     const a = this.active;
+    if (a.phase === 'pickup') {
+      if (nodeId !== a.mission.start) this.hud.toast(`Go back to <b>${nodeById[a.mission.start].name}</b> and pick up the molecule first.`, 'info', 3500);
+      return;
+    }
+    if (a.phase === 'done') return;
     if (nodeId === a.current) { this.refreshGuidance(); return; }
     const move = explainMove(a.current, nodeId, a.blocked);
     if (!move.ok) {
@@ -150,8 +200,11 @@ export class MissionManager {
     a.visitedSet.add(nodeId);
     a.doneReactions.add(edge.id);
     a.log.push(edge);
-    this.sound.play('arrive');
-    this.hud.toast(`✔ ${move.message}`, 'ok', 2500);
+    // the enzyme acts on what you carry
+    this.cargo?.transformTo(nodeId);
+    this.sound.play('transform');
+    const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
+    this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[a.visited[a.visited.length - 2]].name} into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
 
     const required = a.mission.requiredReactions || [];
     const missing = required.filter((r) => !a.doneReactions.has(r));
@@ -160,8 +213,7 @@ export class MissionManager {
         a.wrongTurns++;
         this.hud.toast(`You reached ${nodeById[nodeId].name}, but the job required the <b>${reactionById[missing[0]].enzyme}</b> road. Find a way round and come back.`, 'bad', 7000);
       } else {
-        this.completeDelivery();
-        return;
+        this.hud.toast(`Set the <b>${nodeById[nodeId].name}</b> down on the delivery pad (<kbd>E</kbd>).`, 'info', 5000);
       }
     }
     this.refreshGuidance();
@@ -180,6 +232,7 @@ export class MissionManager {
     const path = routeVia(a.current, a.mission.target, a.mission.requiredReactions || [], a.doneReactions, a.blocked);
     a.plannedPath = path;
     const edges = path ? edgesForPath(path, a.blocked) : [];
+    if (a.phase === 'pickup') { this.world.setRoute([], null); this.world.setBeacon(a.mission.start); return; }
     if (a.mission.guidance === 'full') {
       this.world.setRoute(edges.map((e) => e.id), edges[0]?.id ?? null);
       this.world.setBeacon(path && path.length > 1 ? path[1] : a.mission.target);
@@ -314,10 +367,13 @@ export class MissionManager {
       for (const id of a.visited) route.push({ label: nodeById[id].name, state: id === a.current ? 'current' : 'done' });
       if (a.current !== m.target) route.push({ label: nodeById[m.target].name + ' (destination)', state: 'target' });
       const req = (m.requiredReactions || []).map((r) => `${a.doneReactions.has(r) ? '✔' : '○'} ${reactionById[r].enzyme}`).join(' · ');
+      const carrying = a.phase === 'pickup' ? `Pick up the <b>${nodeById[m.start].name}</b> from the glowing pad.` :
+        a.phase === 'carry' ? `Carrying: <b>${nodeById[this.cargo?.heldId || a.current].name}</b> · deliver to <b>${nodeById[m.target].name}</b>.` :
+        `Delivered to <b>${nodeById[m.target].name}</b>.`;
       this.hud.setMission({
         name: m.title,
-        objective: `Deliver to <b>${nodeById[m.target].name}</b>.${req ? `<br><span class="small">${req}</span>` : ''}`,
-        route, showHint: m.guidance === 'hint', showAbandon: true
+        objective: `${carrying}${req ? `<br><span class="small">${req}</span>` : ''}`,
+        route, showHint: m.guidance === 'hint' && a.phase === 'carry', showAbandon: true
       });
     } else {
       const route = m.checkpoints.map((cp, i) => ({ label: cp.title, state: i < a.checkpointIndex ? 'done' : i === a.checkpointIndex ? 'current' : undefined }));
