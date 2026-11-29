@@ -265,15 +265,31 @@ export class World {
   }
 
   /**
+   * True when (x, z) lies inside one of the crossing zones (flyover hump or
+   * underpass) of the given road. Inside such a zone the explorer is on that
+   * road alone, whatever other strips overlap it there.
+   */
+  inCrossingZone(roadId, x, z) {
+    const e = roadId ? this.edges.get(roadId) : null;
+    if (!e || (!e.bridges.length && !e.underpasses.length)) return false;
+    const t = (x - e.a.x - e.offset.x) * e.dir.x + (z - e.a.z - e.offset.z) * e.dir.z;
+    return e.bridges.some((b) => Math.abs(t - b.t) < b.half) || e.underpasses.some((u) => Math.abs(t - u.t) < u.half);
+  }
+
+  /**
    * Road-closed barricades are solid: a step that would carry the explorer
    * through one (the plane across the road at its midpoint) is stopped on the
    * near side, unless the feet are already above the barricade (a jump).
+   * `onRoad` is the road the explorer is walking: at a crossing only that
+   * road's barricade counts.
    */
-  barrierCheck(px, pz, nx, nz, airY = 0) {
+  barrierCheck(px, pz, nx, nz, airY = 0, onRoad = null) {
     if (airY >= BARRIER_TOP) return { x: nx, z: nz };
+    const atCrossing = this.inCrossingZone(onRoad, nx, nz);
     for (const id of this.blocked) {
       const e = this.edges.get(id);
       if (!e) continue;
+      if (atCrossing && id !== onRoad) continue;
       const sP = (px - e.mid.x) * e.dir.x + (pz - e.mid.z) * e.dir.z;
       const sN = (nx - e.mid.x) * e.dir.x + (nz - e.mid.z) * e.dir.z;
       const lat = Math.abs(-(nx - e.mid.x) * e.dir.z + (nz - e.mid.z) * e.dir.x);
@@ -297,6 +313,9 @@ export class World {
     const wood = [0xcfa36c, 0xc2955f, 0xd8ad78, 0xb98a56];
     const dark = PALETTE.woodDark;
     const plankW = 0.62, gap = 0.06;
+    // anything long that runs along the walkway is subdivided when there is a hump, so it follows the arch
+    // instead of cutting straight through it as a chord
+    const segs = (len) => (bumps.length ? Math.max(1, Math.ceil(len / 0.5)) : 1);
     const count = Math.floor(length / (plankW + gap));
     const start = -length / 2 + ((length - count * (plankW + gap)) / 2);
     for (let i = 0; i < count; i++) {
@@ -305,7 +324,7 @@ export class World {
       parts.push({ geo: g, color: wood[(i * 7) % wood.length] });
     }
     for (const x of [-width / 2 + 0.3, width / 2 - 0.3]) {
-      const beam = new THREE.BoxGeometry(0.22, 0.22, length);
+      const beam = new THREE.BoxGeometry(0.22, 0.22, length, 1, 1, segs(length));
       beam.translate(x, -0.17, 0);
       parts.push({ geo: beam, color: dark });
     }
@@ -337,10 +356,10 @@ export class World {
           post.translate(x, 0.5, z);
           parts.push({ geo: post, color: dark });
         }
-        const rail = new THREE.BoxGeometry(0.1, 0.08, rl);
+        const rail = new THREE.BoxGeometry(0.1, 0.08, rl, 1, 1, segs(rl));
         rail.translate(x, 1.0, (s + e) / 2);
         parts.push({ geo: rail, color: wood[0] });
-        const mid = new THREE.BoxGeometry(0.06, 0.06, rl);
+        const mid = new THREE.BoxGeometry(0.06, 0.06, rl, 1, 1, segs(rl));
         mid.translate(x, 0.55, (s + e) / 2);
         parts.push({ geo: mid, color: dark });
       }
@@ -902,10 +921,13 @@ export class World {
    * (between the two plazas), the same step with its backward component removed,
    * plus the road that stopped it.
    */
-  oneWayCheck(px, pz, nx, nz) {
+  oneWayCheck(px, pz, nx, nz, onRoad = null) {
     const plazaR = WORLD.plazaRadius + 0.2;
+    // at a bridge or underpass the other walkway's strip overlaps this one; only the road being walked counts
+    const atCrossing = this.inCrossingZone(onRoad, nx, nz);
     for (const e of this.edges.values()) {
       if (e.data.reversible) continue;
+      if (atCrossing && e.data.id !== onRoad) continue;
       const ax = e.a.x + e.offset.x, az = e.a.z + e.offset.z;
       const dx = e.dir.x, dz = e.dir.z;
       const tN = (nx - ax) * dx + (nz - az) * dz;

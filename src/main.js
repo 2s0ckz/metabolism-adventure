@@ -56,7 +56,7 @@ let onRoad = null;    // the road strip the explorer was last on (keeps you on y
 const player = new Player(scene, WORLD.spawn, world.terrain, (x, z, px, pz, airY = 0) => {
   let c = world.clampToNetwork(x, z, onRoad);
   if (px !== undefined) {
-    const o = world.oneWayCheck(px, pz, c.x, c.z);
+    const o = world.oneWayCheck(px, pz, c.x, c.z, onRoad);
     if (o.blockedBy) {
       if (performance.now() - oneWayToastAt > 5000) {
         oneWayToastAt = performance.now();
@@ -66,7 +66,7 @@ const player = new Player(scene, WORLD.spawn, world.terrain, (x, z, px, pz, airY
       }
       c = world.clampToNetwork(o.x, o.z, onRoad);
     }
-    const b = world.barrierCheck(px, pz, c.x, c.z, airY);
+    const b = world.barrierCheck(px, pz, c.x, c.z, airY, onRoad);
     if (b.blockedBy) {
       if (performance.now() - barrierToastAt > 4000) {
         barrierToastAt = performance.now();
