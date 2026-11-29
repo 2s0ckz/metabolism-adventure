@@ -150,8 +150,16 @@ export class World {
             end: roadLen / 2 - (Math.min(toClear[side], len / 2) - plankStart)
           };
         }
-        // where another walkway crosses this one, leave a gap in both rails (plank-local z is distance from node a minus len/2)
-        rails.gaps = (this.crossings.byRoad.get(r.id) || []).map((c) => ({ z: c.t - len / 2, half: c.half }));
+        // where another walkway crosses this one, each side's rail stops exactly where it meets the other walkway's
+        // rails: on side s (rail at lateral offset dA) those meeting points lie along the planks at
+        // t = (s·dA·bz ± dB) / bx from the crossing (plank-local z is distance from node a minus len/2)
+        const dA = width / 2 + 0.28;
+        for (const side of [-1, 1]) {
+          rails[side].gaps = (this.crossings.byRoad.get(r.id) || []).map((c) => ({
+            z: c.t - len / 2 + (side * dA * c.bz) / c.bx,
+            half: Math.abs(c.dB / c.bx)
+          }));
+        }
         road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, roadLen, { rails }), roadMat);
         road.castShadow = true;
       } else {
@@ -258,12 +266,13 @@ export class World {
     }
     // railings are shorter than the planks: each side's rail stops at the deck edge, or, on the side where a
     // neighbouring walkway leaves the same deck at a narrow angle and overlaps this one, where the two part.
-    // Where another walkway crosses this one, both sides' rails have a gap (`gaps`: [{ z, half }]).
+    // Where another walkway crosses this one, each side's rail has a gap (`rails[side].gaps`: [{ z, half }])
+    // whose ends are exactly where this rail meets the other walkway's rails, so the railings touch.
     for (const side of [-1, 1]) {
       const z0 = rails?.[side]?.start ?? railStart ?? -railLength / 2;
       const z1 = rails?.[side]?.end ?? railEnd ?? railLength / 2;
       let intervals = [[z0, z1]];
-      for (const gap of rails?.gaps || []) {
+      for (const gap of rails?.[side]?.gaps || rails?.gaps || []) {
         const next = [];
         for (const [s, e] of intervals) {
           if (gap.z - gap.half > e || gap.z + gap.half < s) { next.push([s, e]); continue; }
@@ -297,9 +306,11 @@ export class World {
   /**
    * Walkways that cross each other away from any shared plaza (there is one
    * such pair: PEPCK over PDH just past the cliff). For each crossing, the
-   * point, and for each of the two roads the distance along it and how long a
-   * gap its railings need so the other walkway, rails and all, passes through.
-   * Returns { points: [{x,z,radius}], byRoad: Map(id -> [{ t, half }]) }.
+   * point, and for each of the two roads: the distance along it to the crossing
+   * (t), the other road's direction in this road's local frame (bx across,
+   * bz along) and the other road's rail offset (dB), from which each side's rail
+   * gap is cut so it ends exactly where it meets the other walkway's rails.
+   * Returns { points: [{x,z,radius}], byRoad: Map(id -> [{ t, bx, bz, dB }]) }.
    */
   walkwayCrossings() {
     const roads = REACTIONS.filter((r) => zoneAt(NODE_POSITIONS[r.from].x, NODE_POSITIONS[r.from].z) === 'cloud' || zoneAt(NODE_POSITIONS[r.to].x, NODE_POSITIONS[r.to].z) === 'cloud')
@@ -319,13 +330,20 @@ export class World {
       if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
       const x = p.ax + d1x * t, z = p.az + d1z * t;
       const l1 = Math.hypot(d1x, d1z), l2 = Math.hypot(d2x, d2z);
-      const sin = Math.abs(den) / (l1 * l2), cos = Math.abs(d1x * d2x + d1z * d2z) / (l1 * l2);
-      // along each road, the other walkway (planks and rails) occupies this much either side of the crossing
-      const halfFor = (own, other) => (other / 2 + 0.5) / sin + (own / 2 + 0.28) * (cos / sin);
-      const add = (road, tt, len, half) => { if (!byRoad.has(road.r.id)) byRoad.set(road.r.id, []); byRoad.get(road.r.id).push({ t: tt * len, half }); };
-      add(p, t, l1, halfFor(p.w, q.w));
-      add(q, u, l2, halfFor(q.w, p.w));
-      points.push({ x, z, radius: Math.max(halfFor(p.w, q.w), halfFor(q.w, p.w)) + 0.6 });
+      const sin = Math.abs(den) / (l1 * l2);
+      // the other road's unit direction in this road's local frame: x across (local +x is the world direction (u.z, -u.x)), z along
+      const local = (own, other) => {
+        const ux = own.dx / own.l, uz = own.dz / own.l, vx = other.dx / other.l, vz = other.dz / other.l;
+        return { bx: vx * uz - vz * ux, bz: vx * ux + vz * uz };
+      };
+      const P = { dx: d1x, dz: d1z, l: l1 }, Q = { dx: d2x, dz: d2z, l: l2 };
+      const add = (road, tt, len, other, otherW) => {
+        if (!byRoad.has(road.r.id)) byRoad.set(road.r.id, []);
+        byRoad.get(road.r.id).push({ t: tt * len, ...local(road === p ? P : Q, other), dB: otherW / 2 + 0.28 });
+      };
+      add(p, t, l1, Q, q.w);
+      add(q, u, l2, P, p.w);
+      points.push({ x, z, radius: (p.w / 2 + q.w / 2 + 0.56) / sin });
     }
     return { points, byRoad };
   }
