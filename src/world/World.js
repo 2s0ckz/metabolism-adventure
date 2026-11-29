@@ -115,6 +115,7 @@ export class World {
   // ---------------------------------------------------------------- roads
   buildRoads() {
     const M = this.M;
+    this.crossings = this.walkwayCrossings();
     for (const r of REACTIONS) {
       const a = this.nodePos(r.from);
       const b = this.nodePos(r.to);
@@ -149,6 +150,8 @@ export class World {
             end: roadLen / 2 - (Math.min(toClear[side], len / 2) - plankStart)
           };
         }
+        // where another walkway crosses this one, leave a gap in both rails (plank-local z is distance from node a minus len/2)
+        rails.gaps = (this.crossings.byRoad.get(r.id) || []).map((c) => ({ z: c.t - len / 2, half: c.half }));
         road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, roadLen, { rails }), roadMat);
         road.castShadow = true;
       } else {
@@ -227,6 +230,15 @@ export class World {
       this.scene.add(group);
       this.edges.set(r.id, { data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width });
     }
+    // a flat crossroads where two walkways cross: one shared plank apron over both, so you can step from one to the other
+    for (const c of this.crossings.points) {
+      const apron = new THREE.Mesh(this.deckGeometry(c.radius), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+      apron.position.set(c.x, 0.18, c.z);
+      apron.receiveShadow = true;
+      apron.castShadow = true;
+      this.scene.add(apron);
+      this.obstacles.push({ x: c.x, z: c.z, r: c.radius + 1 });
+    }
   }
 
   /**
@@ -252,28 +264,77 @@ export class World {
       parts.push({ geo: beam, color: dark });
     }
     // railings are shorter than the planks: each side's rail stops at the deck edge, or, on the side where a
-    // neighbouring walkway leaves the same deck at a narrow angle and overlaps this one, where the two part
+    // neighbouring walkway leaves the same deck at a narrow angle and overlaps this one, where the two part.
+    // Where another walkway crosses this one, both sides' rails have a gap (`gaps`: [{ z, half }]).
     for (const side of [-1, 1]) {
       const z0 = rails?.[side]?.start ?? railStart ?? -railLength / 2;
       const z1 = rails?.[side]?.end ?? railEnd ?? railLength / 2;
-      const rl = z1 - z0;
-      if (rl <= 0.5) continue;
-      const postEvery = 2.6, posts = Math.max(1, Math.round(rl / postEvery));
-      const x = side * (width / 2 + 0.28);
-      for (let i = 0; i <= posts; i++) {
-        const z = z0 + (i / posts) * rl;
-        const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
-        post.translate(x, 0.5, z);
-        parts.push({ geo: post, color: dark });
+      let intervals = [[z0, z1]];
+      for (const gap of rails?.gaps || []) {
+        const next = [];
+        for (const [s, e] of intervals) {
+          if (gap.z - gap.half > e || gap.z + gap.half < s) { next.push([s, e]); continue; }
+          if (gap.z - gap.half > s) next.push([s, gap.z - gap.half]);
+          if (gap.z + gap.half < e) next.push([gap.z + gap.half, e]);
+        }
+        intervals = next;
       }
-      const rail = new THREE.BoxGeometry(0.1, 0.08, rl);
-      rail.translate(x, 1.0, (z0 + z1) / 2);
-      parts.push({ geo: rail, color: wood[0] });
-      const mid = new THREE.BoxGeometry(0.06, 0.06, rl);
-      mid.translate(x, 0.55, (z0 + z1) / 2);
-      parts.push({ geo: mid, color: dark });
+      const x = side * (width / 2 + 0.28);
+      for (const [s, e] of intervals) {
+        const rl = e - s;
+        if (rl <= 0.5) continue;
+        const postEvery = 2.6, posts = Math.max(1, Math.round(rl / postEvery));
+        for (let i = 0; i <= posts; i++) {
+          const z = s + (i / posts) * rl;
+          const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
+          post.translate(x, 0.5, z);
+          parts.push({ geo: post, color: dark });
+        }
+        const rail = new THREE.BoxGeometry(0.1, 0.08, rl);
+        rail.translate(x, 1.0, (s + e) / 2);
+        parts.push({ geo: rail, color: wood[0] });
+        const mid = new THREE.BoxGeometry(0.06, 0.06, rl);
+        mid.translate(x, 0.55, (s + e) / 2);
+        parts.push({ geo: mid, color: dark });
+      }
     }
     return mergeColored(parts);
+  }
+
+  /**
+   * Walkways that cross each other away from any shared plaza (there is one
+   * such pair: PEPCK over PDH just past the cliff). For each crossing, the
+   * point, and for each of the two roads the distance along it and how long a
+   * gap its railings need so the other walkway, rails and all, passes through.
+   * Returns { points: [{x,z,radius}], byRoad: Map(id -> [{ t, half }]) }.
+   */
+  walkwayCrossings() {
+    const roads = REACTIONS.filter((r) => zoneAt(NODE_POSITIONS[r.from].x, NODE_POSITIONS[r.from].z) === 'cloud' || zoneAt(NODE_POSITIONS[r.to].x, NODE_POSITIONS[r.to].z) === 'cloud')
+      .map((r) => {
+        const a = NODE_POSITIONS[r.from], b = NODE_POSITIONS[r.to];
+        return { r, ax: a.x, az: a.z, bx: b.x, bz: b.z, w: r.pathway === 'glycolysis' ? WORLD.roadWidth + 1.0 : WORLD.roadWidth };
+      });
+    const points = [], byRoad = new Map();
+    for (let i = 0; i < roads.length; i++) for (let j = i + 1; j < roads.length; j++) {
+      const p = roads[i], q = roads[j];
+      if (p.r.from === q.r.from || p.r.from === q.r.to || p.r.to === q.r.from || p.r.to === q.r.to) continue;
+      const d1x = p.bx - p.ax, d1z = p.bz - p.az, d2x = q.bx - q.ax, d2z = q.bz - q.az;
+      const den = d1x * d2z - d1z * d2x;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((q.ax - p.ax) * d2z - (q.az - p.az) * d2x) / den;
+      const u = ((q.ax - p.ax) * d1z - (q.az - p.az) * d1x) / den;
+      if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+      const x = p.ax + d1x * t, z = p.az + d1z * t;
+      const l1 = Math.hypot(d1x, d1z), l2 = Math.hypot(d2x, d2z);
+      const sin = Math.abs(den) / (l1 * l2), cos = Math.abs(d1x * d2x + d1z * d2z) / (l1 * l2);
+      // along each road, the other walkway (planks and rails) occupies this much either side of the crossing
+      const halfFor = (own, other) => (other / 2 + 0.5) / sin + (own / 2 + 0.28) * (cos / sin);
+      const add = (road, tt, len, half) => { if (!byRoad.has(road.r.id)) byRoad.set(road.r.id, []); byRoad.get(road.r.id).push({ t: tt * len, half }); };
+      add(p, t, l1, halfFor(p.w, q.w));
+      add(q, u, l2, halfFor(q.w, p.w));
+      points.push({ x, z, radius: Math.max(halfFor(p.w, q.w), halfFor(q.w, p.w)) + 0.6 });
+    }
+    return { points, byRoad };
   }
 
   /**
