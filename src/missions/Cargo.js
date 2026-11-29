@@ -36,7 +36,7 @@ export class Cargo {
 
   // ---- pick-up pad -------------------------------------------------------------------
   spawnAt(nodeId, metaboliteId) {
-    this.clear();
+    if (this.pad) { this.scene.remove(this.pad); this.pad = null; }
     const g = new THREE.Group();
     g.position.copy(this.padPosition(nodeId));
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.08, 10, 48), this.padMat);

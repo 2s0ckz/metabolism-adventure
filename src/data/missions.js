@@ -11,8 +11,8 @@ export const MISSIONS = [
     guidance: 'full',
     start: 'glucose',
     target: 'pyruvate',
-    description: 'Follow the glowing road down the valley from glucose to pyruvate. Arrows and a beacon show the next stop. At the aldolase fork you may go straight on to GAP or round by DHAP; both are real routes.',
-    intro: 'Welcome to Glycolysis Valley. A courier job: carry a glucose molecule from the Glucose Fountain to Pyruvate Junction along the glycolytic enzyme roads. The route is lit for you this first time. Read the enzyme signs as you go; you will need them later.',
+    description: 'Follow the glowing road down the valley from glucose to pyruvate. Arrows and a beacon show the next stop. Aldolase splits your sugar in two, so you will deliver one half and then go back for the other.',
+    intro: 'Welcome to Glycolysis Valley. A courier job: carry a glucose molecule from the Glucose Fountain to Pyruvate Junction along the glycolytic enzyme roads. One warning: at the aldolase fork the six-carbon sugar splits into two three-carbon halves, and the job is not done until both reach the junction. The route is lit for you this first time. Read the enzyme signs as you go; you will need them later.',
     questions: [
       { prompt: 'Which three glycolytic reactions are irreversible (and therefore need bypasses in gluconeogenesis)?',
         choices: ['Hexokinase, PFK-1, pyruvate kinase', 'Hexokinase, aldolase, enolase', 'PFK-1, GAPDH, pyruvate kinase', 'Phosphoglucose isomerase, PFK-1, enolase'],
@@ -32,7 +32,7 @@ export const MISSIONS = [
     start: 'glucose',
     target: 'pyruvate',
     unlockAfter: 'm1-guided',
-    description: 'Repeat the glucose-to-pyruvate run from memory. No arrows, no beacon. Use landmarks, signs and the minimap.',
+    description: 'Repeat the glucose-to-pyruvate run from memory, both halves. No arrows, no beacon. Use landmarks, signs and the minimap.',
     intro: 'Same job, but the route lights are off. Every arrival is checked: if you walk to a plaza that has no enzyme from where you are, that is a wrong turn and you will have to go back.',
     questions: [
       { prompt: 'Which glycolytic step produces NADH?',
@@ -96,7 +96,7 @@ export const MISSIONS = [
     start: 'f16bp',
     target: 'acetylcoa',
     unlockAfter: 'm4-glycogen',
-    description: 'From Fructose-1,6-bisphosphate down the valley and into the mitochondrion to Acetyl-CoA.',
+    description: 'From Fructose-1,6-bisphosphate down the valley and into the mitochondrion to Acetyl-CoA, both trioses.',
     intro: 'Oxygen is plentiful. Finish glycolysis and take pyruvate through the gate to the pyruvate dehydrogenase furnace.',
     questions: [
       { prompt: 'Which set lists the five cofactors of the pyruvate dehydrogenase complex?',

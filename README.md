@@ -95,11 +95,13 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   and it floats in your hands. Every enzyme road you walk transforms what you carry into the product (with a
   burst and a note of the cofactors in and out), so the molecule in your hands is always what you really have.
   The destination shows a delivery pad with a translucent ghost of the product due; set it down there to finish.
+  Crossing aldolase splits what you carry: the other triose waits on a pad at its own plaza, and the run only
+  completes once both halves have been delivered (one glucose, two pyruvates).
 - **Delivery missions (6)** with route validation on every arrival. Walking a one-way road backwards or
   crossing a road closed by a deficiency is a wrong turn, with an explanation (e.g. “Pyruvate kinase is
   one-way… use the bypass: pyruvate carboxylase then PEPCK”).
-  1. *First Delivery* – glucose → pyruvate, fully guided. At the aldolase fork either road counts; going straight
-     to GAP triggers a note about the DHAP half and triose phosphate isomerase.
+  1. *First Delivery* – glucose → pyruvate, fully guided. Aldolase splits the sugar: you deliver one triose, walk
+     back for the other (DHAP must pass triose phosphate isomerase on the way), and deliver that too.
   2. *Same Delivery, No Map Lights* – unguided repeat.
   3. *Fetch NADPH from the Gardens* – glucose → ribose-5-P, must use the G6PD road (hint key available).
   4. *Stock the Warehouse* – glucose → glycogen, unguided.
