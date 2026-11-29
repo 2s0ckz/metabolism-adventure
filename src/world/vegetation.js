@@ -25,10 +25,13 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
   const spot = (spread = 1) => ({ x: (rng() * 2 - 1) * bounds * spread, z: (rng() * 2 - 1) * bounds * spread + 40 });
 
   // ---- grass and flowers ------------------------------------------------------------------
-  const grass = buildGrassField({ terrain, isClear, sunDirection, budget: 230000 });
+  // only on flat valley ground: on the cliff face the analytic height and the coarser terrain mesh
+  // disagree by metres, so anything seated there floats or sinks
+  const isMeadow = (x, z, margin) => isClear(x, z, margin) && onGround(x, z) && terrain.chasmAt(x, z) < 0.01;
+  const grass = buildGrassField({ terrain, isClear: isMeadow, sunDirection, budget: 230000 });
   group.add(grass.group);
   updaters.push((t, dt, cam) => grass.update(t, dt, cam));
-  const flowers = buildFlowerField({ terrain, isClear, count: 7000 });
+  const flowers = buildFlowerField({ terrain, isClear: isMeadow, count: 7000 });
   group.add(flowers);
   tiers.medium.push(flowers);
 
