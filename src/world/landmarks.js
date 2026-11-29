@@ -64,14 +64,14 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } 
     }
 
     // ---- plaza dressing by type -------------------------------------------------------------
-    const lampAt = (a, r = 2.5, id = 'street_lamp_01') => prop(g, id, { height: 4.0, x: Math.cos(a) * r, z: Math.sin(a) * r, rotationY: -a });
-    const benchAt = (a, r = 2.4) => prop(g, 'painted_wooden_bench', { height: 1.0, x: Math.cos(a) * r, z: Math.sin(a) * r, rotationY: -a - Math.PI / 2 });
+    const lampAt = (a, r = 2.15, id = 'street_lamp_01') => prop(g, id, { height: 4.0, x: Math.cos(a) * r, z: Math.sin(a) * r, rotationY: -a });
+    const benchAt = (a, r = 2.0) => prop(g, 'painted_wooden_bench', { height: 1.0, x: Math.cos(a) * r, z: Math.sin(a) * r, rotationY: -a - Math.PI / 2 });
     switch (type) {
       case 'fountain': {
         // the statue stands in a pool
         g.add(mesh(new THREE.TorusGeometry(2.4, 0.3, 10, 40), M.stone, 0, 0.3, 0).rotateX(Math.PI / 2));
         g.add(mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.25, 40), new THREE.MeshPhysicalMaterial({ color: 0x2f6f8a, roughness: 0.08, transmission: 0.4, thickness: 0.6, transparent: true, opacity: 0.9 }), 0, 0.4, 0));
-        lampAt(Math.PI * 0.25, 2.7); lampAt(Math.PI * 1.25, 2.7);
+        lampAt(Math.PI * 0.25, 2.3); lampAt(Math.PI * 1.25, 2.3);
         break;
       }
       case 'crossroads': { for (let i = 0; i < 4; i++) lampAt(i * Math.PI / 2 + Math.PI / 4); benchAt(0); benchAt(Math.PI); break; }
@@ -84,7 +84,7 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } 
       }
       case 'windmill': { prop(g, 'wooden_crate_01', { height: 0.5, x: 2.2, z: 0.9, rotationY: 0.5 }); break; }
       case 'balloon': { prop(g, 'wooden_barrels_01', { height: 1.0, x: 2.0, z: 0.4, rotationY: 1.2 }); prop(g, 'wooden_bucket_01', { height: 0.45, x: -2.0, z: 1.4 }); break; }
-      case 'lighthouse': { lampAt(Math.PI * 0.5, 2.6, 'street_lamp_02'); break; }
+      case 'lighthouse': { lampAt(Math.PI * 0.5, 2.2, 'street_lamp_02'); break; }
       case 'station': { benchAt(Math.PI * 0.5); benchAt(Math.PI * 1.5); prop(g, 'wooden_crate_01', { height: 0.5, x: -2.4, z: 0.4, rotationY: 0.3 }); break; }
       case 'harbor': case 'ferry': {
         prop(g, 'wooden_crate_01', { height: 0.5, x: 2.2, z: 0.9, rotationY: 0.4 });
@@ -97,12 +97,12 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } 
       case 'garden': {
         for (let i = 0; i < 3; i++) {
           const a = (i / 3) * Math.PI * 2 + 0.5;
-          prop(g, 'planter_box_01', { height: 0.5, x: Math.cos(a) * 2.3, z: Math.sin(a) * 2.3, rotationY: -a });
-          prop(g, 'flower_gazania', { height: 0.5, x: Math.cos(a) * 2.3, y: 0.45, z: Math.sin(a) * 2.3, rotationY: a });
+          prop(g, 'planter_box_01', { height: 0.5, x: Math.cos(a) * 2.0, z: Math.sin(a) * 2.0, rotationY: -a });
+          prop(g, 'flower_gazania', { height: 0.5, x: Math.cos(a) * 2.0, y: 0.45, z: Math.sin(a) * 2.0, rotationY: a });
         }
         break;
       }
-      case 'observatory': { lampAt(Math.PI * 1.3, 2.6, 'street_lamp_02'); break; }
+      case 'observatory': { lampAt(Math.PI * 1.3, 2.2, 'street_lamp_02'); break; }
       case 'furnace': { prop(g, 'stone_fire_pit', { height: 0.5, x: -2.2, z: 1.4 }); prop(g, 'wooden_crate_01', { height: 0.5, x: 2.2, z: -1.0, rotationY: 0.9 }); break; }
       case 'bridge': { prop(g, 'wooden_lantern_01', { height: 0.55, x: 2.3, y: 0.9, z: 0 }); g.add(mesh(new THREE.BoxGeometry(0.16, 0.9, 0.16), M.planksDark, 2.3, 0.45, 0)); break; }
       case 'castle': { lampAt(Math.PI * 0.75); lampAt(Math.PI * 1.75); break; }

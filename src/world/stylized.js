@@ -204,6 +204,7 @@ export function flattenMaterials(root, { lighten = 0.12, desaturate = 0.35 } = {
       color.getHSL(hsl);
       color.setHSL(hsl.h, hsl.s * (1 - desaturate), Math.min(0.92, hsl.l * (1 - lighten) + lighten));
       const f = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: m.metalness > 0.5 ? 0.3 : 0, flatShading: true });
+      nearCameraDiscard(f, 1.1);     // the camera never gets a face full of lamp post or planter
       m.userData.flat = f;
       return f;
     });

@@ -61,6 +61,16 @@ export function setupPostFX(renderer, scene, camera) {
   gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1, thickness: 1, scale: 1.1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1, rings: 2, samples: 12 });
   gtao.blendIntensity = 0.8;
+  // The AO pass re-renders the scene for depth and normals and would treat every
+  // sign sprite and particle as a solid slab (a dark box floating behind the
+  // sign), so hide them for that pass only.
+  const gtaoRender = gtao.render.bind(gtao);
+  gtao.render = (...args) => {
+    const hidden = [];
+    scene.traverse((o) => { if ((o.isSprite || o.isPoints) && o.visible) { o.visible = false; hidden.push(o); } });
+    gtaoRender(...args);
+    for (const o of hidden) o.visible = true;
+  };
   composer.addPass(gtao);
 
   // Depth of field was tried and dropped: it softens the distance, which hurts navigation.

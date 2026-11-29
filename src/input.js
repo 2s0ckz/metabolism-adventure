@@ -47,7 +47,8 @@ export class Input {
         return;
       }
       if (!this.dragging) return;
-      this.dragDX += e.clientX - this.lastX;
+      // dragging grabs the world: drag right turns the view left
+      this.dragDX -= e.clientX - this.lastX;
       this.dragDY += e.clientY - this.lastY;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
@@ -79,7 +80,7 @@ export class Input {
       for (const t of e.changedTouches) {
         if (t.identifier === this.joy.id) this.moveJoystick(t);
         else if (t.identifier === this.lookTouch.id) {
-          this.dragDX += (t.clientX - this.lookTouch.x) * 1.6;
+          this.dragDX -= (t.clientX - this.lookTouch.x) * 1.6;
           this.dragDY += (t.clientY - this.lookTouch.y) * 1.6;
           this.lookTouch.x = t.clientX;
           this.lookTouch.y = t.clientY;
@@ -133,29 +134,18 @@ export class Input {
   /** True while the joystick is pushed to its rim (touch "run"). */
   get joystickRunning() { return Math.hypot(this.joy.x, this.joy.z) > 0.9; }
 
-  /** Movement vector: x = strafe, z = forward (-1 .. 1), from WASD or the joystick. */
+  /** Movement vector: x = strafe, z = forward (-1 .. 1), from WASD, the arrow keys or the joystick. */
   moveAxis() {
     if (this.suspended) return { x: 0, z: 0 };
     let x = 0, z = 0;
-    if (this.keys.has('w')) z += 1;
-    if (this.keys.has('s')) z -= 1;
-    if (this.keys.has('a')) x -= 1;
-    if (this.keys.has('d')) x += 1;
+    if (this.keys.has('w') || this.keys.has('arrowup')) z += 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) z -= 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) x -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) x += 1;
     if (this.joy.id !== null) { x += this.joy.x; z += this.joy.z; }
     const len = Math.hypot(x, z);
     if (len < 0.12) return { x: 0, z: 0 };
     return len > 1 ? { x: x / len, z: z / len } : { x, z };
-  }
-
-  /** Arrow keys turn the view: x = turn right (+1) / left (-1), y = look up (+1) / down (-1). */
-  turnAxis() {
-    if (this.suspended) return { x: 0, y: 0 };
-    let x = 0, y = 0;
-    if (this.keys.has('arrowleft')) x -= 1;
-    if (this.keys.has('arrowright')) x += 1;
-    if (this.keys.has('arrowup')) y += 1;
-    if (this.keys.has('arrowdown')) y -= 1;
-    return { x, y };
   }
 
   consumeLook() {

@@ -41,9 +41,9 @@ npm run check      # validates the biochemistry graph and mission definitions (n
 
 | Key | Action |
 | --- | --- |
-| `W A S D` | Walk along the roads, relative to where you are looking |
+| `W A S D` or arrow keys | Walk along the roads, relative to where you are looking |
 | `Shift` | Run |
-| Look around | Drag the view with the mouse; or click the view once to capture the mouse and look freely (`Esc` releases it); or turn with the arrow keys |
+| Look around | Drag the view with the mouse (dragging grabs the world, so drag right to turn left); or click the view once to capture the mouse and look freely (`Esc` releases it) |
 | `E` | Inspect the nearest plaza (metabolite) or road (enzyme) |
 | `M` | Toggle the minimap |
 | `Tab` | Mission board |

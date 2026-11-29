@@ -176,7 +176,7 @@ function frame() {
   if (input.suspended) input.consumeLook();
   const moving = axis.x !== 0 || axis.z !== 0;
   player.update(dt, axis, rig.yaw, input.down('shift') || input.joystickRunning);
-  rig.update(dt, player.position, look, moving, input.turnAxis(), player.speed);
+  rig.update(dt, player.position, look, moving, { x: 0, y: 0 }, player.speed);
   world.update(dt, player.position, camera.position);
   sky.update(player.position, camera.position, dt);
   missions.update(dt);
