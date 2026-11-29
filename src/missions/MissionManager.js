@@ -206,6 +206,11 @@ export class MissionManager {
     const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
     this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[a.visited[a.visited.length - 2]].name} into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
 
+    // the aldolase fork: going straight to GAP is right, but the other half of the sugar matters too
+    if (edge.id === 'aldolase' && !a.doneReactions.has('tpi')) {
+      setTimeout(() => this.hud.toast('Aldolase also made a <b>DHAP</b> from the other three carbons. Triose phosphate isomerase turns it into a second GAP, so every step from here happens twice per glucose.', 'info', 8000), 1200);
+    }
+
     const required = a.mission.requiredReactions || [];
     const missing = required.filter((r) => !a.doneReactions.has(r));
     if (nodeId === a.mission.target) {

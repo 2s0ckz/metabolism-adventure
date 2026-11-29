@@ -98,7 +98,8 @@ npm run check      # validates the biochemistry graph and mission definitions (n
 - **Delivery missions (6)** with route validation on every arrival. Walking a one-way road backwards or
   crossing a road closed by a deficiency is a wrong turn, with an explanation (e.g. “Pyruvate kinase is
   one-way… use the bypass: pyruvate carboxylase then PEPCK”).
-  1. *First Delivery* – glucose → pyruvate, fully guided, via the DHAP fork so all ten enzymes are walked.
+  1. *First Delivery* – glucose → pyruvate, fully guided. At the aldolase fork either road counts; going straight
+     to GAP triggers a note about the DHAP half and triose phosphate isomerase.
   2. *Same Delivery, No Map Lights* – unguided repeat.
   3. *Fetch NADPH from the Gardens* – glucose → ribose-5-P, must use the G6PD road (hint key available).
   4. *Stock the Warehouse* – glucose → glycogen, unguided.
