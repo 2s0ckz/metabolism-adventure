@@ -233,7 +233,7 @@ export class MissionManager {
     a.visited.push(nodeId);
     a.visitedSet.add(nodeId);
     a.doneReactions.add(edge.id);
-    a.log.push(edge);
+    a.log.push({ enzyme: edge.enzyme, from: a.visited[a.visited.length - 2], to: nodeId });
     // the enzyme acts on what you carry
     this.cargo?.transformTo(nodeId);
     this.sound.play('transform');
@@ -309,10 +309,13 @@ export class MissionManager {
     this.sound.play('complete');
     this.player.emote('Dance');
 
-    const routeHtml = a.visited.map((id, i) => {
-      const edge = a.log[i - 1];
-      return `${i ? `<span class="muted"> —${edge.enzyme}→ </span>` : ''}<b>${nodeById[id].abbr}</b>`;
-    }).join('');
+    // the walked route, as a chain of reactions; a second leg (the other triose) starts a new chain
+    let routeHtml = '', last = null;
+    for (const step of a.log) {
+      if (step.from !== last) routeHtml += `${routeHtml ? '<br>' : ''}<b>${nodeById[step.from].abbr}</b>`;
+      routeHtml += `<span class="muted"> —${step.enzyme}→ </span><b>${nodeById[step.to].abbr}</b>`;
+      last = step.to;
+    }
 
     await showDialog(`<h2>Delivered!</h2>
       <p>${nodeById[m.start].name} → ${nodeById[m.target].name} in ${a.log.length} reactions.${a.halves ? ` <b>Both halves delivered:</b> aldolase split the six-carbon sugar into two trioses, so one ${nodeById[m.start].name} gave two ${nodeById[m.target].name}.` : ''}</p>
