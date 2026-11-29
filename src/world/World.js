@@ -230,15 +230,8 @@ export class World {
       this.scene.add(group);
       this.edges.set(r.id, { data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width });
     }
-    // a flat crossroads where two walkways cross: one shared plank apron over both, so you can step from one to the other
-    for (const c of this.crossings.points) {
-      const apron = new THREE.Mesh(this.deckGeometry(c.radius), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
-      apron.position.set(c.x, 0.18, c.z);
-      apron.receiveShadow = true;
-      apron.castShadow = true;
-      this.scene.add(apron);
-      this.obstacles.push({ x: c.x, z: c.z, r: c.radius + 1 });
-    }
+    // where two walkways cross, the planks simply run over each other; only the railings give way (gaps above)
+    for (const c of this.crossings.points) this.obstacles.push({ x: c.x, z: c.z, r: c.radius + 1 });
   }
 
   /**
