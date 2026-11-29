@@ -69,14 +69,14 @@ kbd {
   background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 8px 18px;
 }
 #prompt {
-  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%);
   background: rgba(255, 204, 77, 0.92); color: #1a1a1a; font-weight: 700; font-size: 15px;
   border-radius: 999px; padding: 8px 18px; box-shadow: 0 6px 24px rgba(0,0,0,0.35);
   animation: prompt-pulse 1.4s ease-in-out infinite;
 }
 #prompt kbd { background: rgba(0,0,0,0.15); border-color: rgba(0,0,0,0.3); color: #1a1a1a; }
 @keyframes prompt-pulse { 0%, 100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.05); } }
-body.touch #prompt { bottom: 170px; }
+body.touch #prompt { bottom: 190px; }
 #location-name { font-weight: 700; font-size: 15px; }
 #location-detail { font-size: 12px; margin-top: 2px; }
 
