@@ -8,12 +8,13 @@ import { showDialog, askQuestion, showCustom, closeModal } from '../ui/modal.js'
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class MissionManager {
-  constructor({ world, player, hud, sound, cargo }) {
+  constructor({ world, player, hud, sound, cargo, rig }) {
     this.world = world;
     this.player = player;
     this.hud = hud;
     this.sound = sound || { play() {} };
-    this.cargo = cargo;      // the molecule you carry on deliveries
+    this.cargo = cargo;      // the molecule you carry
+    this.rig = rig;          // camera rig, so a mission can start you facing the pad
     this.active = null;       // { mission, current, visited, wrongTurns, startTime, doneReactions, checkpointIndex, correct, total }
     this.insideNode = null;   // node the player currently stands on
     this.hintTimer = 0;
@@ -76,22 +77,23 @@ export class MissionManager {
     this.active = {
       mission, blocked, current: mission.start, visited: [mission.start], visitedSet: new Set([mission.start]),
       wrongTurns: 0, startTime: performance.now(), doneReactions: new Set(), checkpointIndex: 0, correct: 0, total: 0,
-      log: [], phase: mission.type === 'delivery' ? 'pickup' : 'investigate'
+      log: [], phase: 'pickup', halves: null
     };
-    if (mission.type === 'delivery' && this.cargo) {
-      this.cargo.clear();
-      this.cargo.spawnAt(mission.start, mission.start);
-      this.cargo.showDropoff(mission.target, mission.target);
-    }
+    // every mission starts with a molecule on a pad: a delivery job or a patient sample to trace
+    this.cargo.clear();
+    const pad = this.cargo.spawnAt(mission.start, mission.start);
+    if (mission.type === 'delivery') this.cargo.showDropoff(mission.target, mission.target);
     const p = NODE_POSITIONS[mission.start];
     this.hud.flashFade(() => {
-      // spawn on the ring right beside the pick-up pad
-      this.player.teleport(p.x + WORLD.plazaInner + 0.9, p.z + 2.2);
+      // spawn on the ring a couple of steps south of the pad, looking at it
+      const x = p.x + WORLD.plazaInner + 0.9, z = p.z + 2.2;
+      this.player.teleport(x, z);
+      if (this.rig) { this.rig.yaw = Math.atan2(-(pad.group.position.x - x), -(pad.group.position.z - z)); this.rig.pitch = -0.12; }
       this.insideNode = mission.start;
     });
     await showDialog(`<h2>${mission.title}</h2><p>${mission.intro}</p>` +
       (mission.type === 'delivery' ? `<p class="muted small">Start: <b>${nodeById[mission.start].name}</b> · Destination: <b>${nodeById[mission.target].name}</b>${mission.requiredReactions ? ` · Must use: ${mission.requiredReactions.map((r) => reactionById[r].enzyme).join(', ')}` : ''}</p><p class="small">Pick the molecule up from the glowing pad (<kbd>E</kbd>), walk it along the enzyme roads (each enzyme transforms what you carry), and set it down on the delivery pad at the destination.</p>` :
-        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p>`),
+        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p><p class="small">Pick up the patient's <b>${nodeById[mission.start].name}</b> sample (<kbd>E</kbd>) and carry it through the valley. Working enzymes transform it; a closed road leaves it untouched.</p>`),
       [{ label: 'Go', value: true }]);
     this.sound.play('start');
     this.player.emote('Wave');
@@ -117,12 +119,29 @@ export class MissionManager {
 
   /** What E / the touch button would do right now, or null. */
   interaction() {
+    return this.missionInteraction() || this.returnInteraction();
+  }
+
+  /** At a dead-end plaza (one-way roads only lead in), offer the walk back to the last plaza of the main loop. */
+  returnInteraction() {
+    if (!this.insideNode || !this.world.trapNodes.has(this.insideNode) || !this.lastSafeNode) return null;
+    return { kind: 'return', label: `Walk back to ${nodeById[this.lastSafeNode].name}` };
+  }
+
+  missionInteraction() {
     const a = this.active;
-    if (!a || a.mission.type !== 'delivery' || !this.cargo) return null;
+    if (!a || !this.cargo) return null;
     const p = this.player.position;
-    if (a.phase === 'pickup' && this.cargo.canPickUp(p)) return { kind: 'pickup', label: `Pick up ${nodeById[a.mission.start].name}` };
-    if (a.phase === 'fetch' && this.cargo.canPickUp(p)) return { kind: 'pickup2', label: `Pick up ${nodeById[a.halves.otherId].name}` };
-    if (a.phase === 'carry' && a.current === a.mission.target && this.cargo.canDeliver(p, a.mission.target)) {
+    if (a.phase === 'pickup' || a.phase === 'choose' || a.phase === 'fetch') {
+      const pad = this.cargo.nearestPad(p);
+      if (pad) return { kind: 'pickup', pad, label: `Pick up ${nodeById[pad.id].name}` };
+      return null;
+    }
+    if (a.phase !== 'carry') return null;
+    if (a.mission.type === 'delivery' && this.cargo.heldId === 'f16bp' && this.insideNode === 'f16bp' && !a.halves) {
+      return { kind: 'split', label: 'Split with aldolase' };
+    }
+    if (a.mission.type === 'delivery' && a.current === a.mission.target && this.cargo.heldId === a.mission.target && this.cargo.canDeliver(p, a.mission.target)) {
       const required = a.mission.requiredReactions || [];
       if (required.every((r) => a.doneReactions.has(r))) {
         const n = a.halves ? ` (${a.halves.delivered + 1} of 2)` : '';
@@ -132,39 +151,65 @@ export class MissionManager {
     return null;
   }
 
-  /** Returns true when the key press was consumed by a pick-up or delivery. */
+  /** Returns true when the key press was consumed by a pick-up, split or delivery. */
   interact() {
     const it = this.interaction();
     if (!it) return false;
+    if (it.kind === 'return') {
+      // the long way round: in the cell the carbons continue through the TCA cycle, which lies beyond this valley
+      const to = this.lastSafeNode, q = NODE_POSITIONS[to];
+      this.sound.play('ui');
+      this.hud.flashFade(() => {
+        this.player.teleport(q.x + WORLD.plazaInner + 0.9, q.z + 2.2);
+        this.insideNode = to;
+        if (this.active) this.active.current = to;
+      });
+      this.hud.toast(`You walk the long way back to <b>${nodeById[to].name}</b>: the one-way roads cannot be walked uphill.`, 'info', 4500);
+      return true;
+    }
     const a = this.active;
+    const m = a.mission;
     if (it.kind === 'pickup') {
-      this.cargo.pickUp();
+      const was = a.phase;
+      const id = this.cargo.pickUpPad(it.pad);
       a.phase = 'carry';
-      a.startTime = performance.now();
+      // you are logically at the pad's plaza, whatever you hold
+      if (a.current !== it.pad.nodeId) { a.current = it.pad.nodeId; a.visited.push(a.current); a.visitedSet.add(a.current); }
       this.sound.play('pickup');
-      this.hud.toast(`You are carrying <b>${nodeById[a.mission.start].name}</b>. Follow the enzyme roads to <b>${nodeById[a.mission.target].name}</b>.`, 'ok', 4500);
+      if (was === 'pickup') {
+        a.startTime = performance.now();
+        if (m.type === 'delivery') this.hud.toast(`You are carrying <b>${nodeById[id].name}</b>. Follow the enzyme roads to <b>${nodeById[m.target].name}</b>.`, 'ok', 4500);
+        else this.hud.toast(`Sample in hand: <b>${nodeById[id].name}</b>. Follow the beacon and watch what the enzymes do to it.`, 'ok', 4500);
+      } else if (was === 'choose') {
+        const other = this.cargo.pads[0];
+        this.hud.toast(`You chose the <b>${nodeById[id].name}</b> fragment. Take the <b>${reactionById[id === 'gap' ? 'aldolase' : 'aldolase_dhap'].enzyme}</b> road that leads to ${nodeById[id].name}; the ${other ? nodeById[other.id].name : 'other'} fragment waits here for later.`, 'ok', 7000);
+      } else {
+        this.hud.toast(`Second fragment in hand: <b>${nodeById[id].name}</b>. Take it down its own road to <b>${nodeById[m.target].name}</b>.`, 'ok', 5000);
+      }
+      if (m.type === 'delivery') this.cargo.showDropoff(m.target, m.target);
       this.refreshGuidance();
       this.updateHud();
-    } else if (it.kind === 'pickup2') {
-      // the second triose: carry it down the same valley
-      this.cargo.pickUp();
-      a.phase = 'carry';
-      a.current = a.halves.otherNode;
-      a.visited.push(a.halves.otherNode);
-      a.visitedSet.add(a.halves.otherNode);
-      this.cargo.showDropoff(a.mission.target, a.mission.target);
-      this.sound.play('pickup');
-      this.hud.toast(`Second half in hand: <b>${nodeById[a.halves.otherId].name}</b>. Take it down to <b>${nodeById[a.mission.target].name}</b> as well.`, 'ok', 5000);
+    } else if (it.kind === 'split') {
+      // aldolase cleaves the hexose here at the junction; both trioses go down on pads, one per road
+      this.cargo.dropHeld();
+      this.cargo.spawnAt('f16bp', 'gap', 'gap');
+      this.cargo.spawnAt('f16bp', 'dhap', 'dhap');
+      a.halves = { delivered: 0 };
+      a.phase = 'choose';
+      this.sound.play('transform');
+      this.player.emote('Yes');
+      this.hud.toast(`<b>Aldolase split your fructose-1,6-bisphosphate.</b> Two three-carbon fragments lie at the junction: <b>GAP</b> by the GAP road and <b>DHAP</b> by the DHAP road. Pick one up and follow its road; you will come back for the other.`, 'info', 9000);
       this.refreshGuidance();
       this.updateHud();
     } else if (it.kind === 'deliver') {
       if (a.halves && a.halves.delivered === 0) {
-        // first of two halves: go back for the other triose
+        // first of two trioses: the other still lies at the junction
         a.halves.delivered = 1;
         this.cargo.deliver();
         a.phase = 'fetch';
         this.sound.play('checkpoint');
-        this.hud.toast(`One <b>${nodeById[a.mission.target].name}</b> delivered. The other half of your sugar is still waiting as <b>${nodeById[a.halves.otherId].name}</b> at the ${nodeById[a.halves.otherNode].name} plaza. Go back and fetch it.`, 'info', 8000);
+        const other = this.cargo.pads[0];
+        this.hud.toast(`One <b>${nodeById[m.target].name}</b> delivered. The <b>${other ? nodeById[other.id].name : 'other'}</b> fragment is still lying at the ${nodeById.f16bp.name} junction. Go back and bring it down too.`, 'info', 8000);
         this.refreshGuidance();
         this.updateHud();
         return true;
@@ -185,6 +230,7 @@ export class MissionManager {
       this.insideNode = nodeId;
       if (nodeId) this.onArrive(nodeId);
     }
+    if (nodeId && !this.world.trapNodes.has(nodeId)) this.lastSafeNode = nodeId;
     if (this.hintTimer > 0) {
       this.hintTimer -= dt;
       if (this.hintTimer <= 0) this.refreshGuidance();
@@ -192,9 +238,9 @@ export class MissionManager {
     if (this.active) {
       const t = (performance.now() - this.active.startTime) / 1000;
       this.hud.setStats(`Time ${fmtTime(t)} · Wrong turns ${this.active.wrongTurns}`);
-      const it = this.interaction();
-      this.hud.setPrompt(it ? it.label : null);
     }
+    const it = this.interaction();
+    this.hud.setPrompt(it ? it.label : null);
     this.cargo?.update(dt);
   }
 
@@ -205,19 +251,43 @@ export class MissionManager {
     else this.arriveClinical(nodeId);
   }
 
-  // ------------------------------------------------------------ delivery
-  arriveDelivery(nodeId) {
+  /** Empty-handed phases: nothing happens on the roads, you just walk to a pad. Returns true when handled. */
+  arriveEmptyHanded(nodeId) {
     const a = this.active;
     if (a.phase === 'pickup') {
       if (nodeId !== a.mission.start) this.hud.toast(`Go back to <b>${nodeById[a.mission.start].name}</b> and pick up the molecule first.`, 'info', 3500);
-      return;
+      return true;
     }
-    if (a.phase === 'fetch') {
-      // empty-handed: the roads are just roads; the beacon marks where the other half waits
-      if (nodeId === a.halves.otherNode) this.hud.toast(`Here it is: the <b>${nodeById[a.halves.otherId].name}</b> half. Pick it up.`, 'info', 3000);
-      return;
+    if (a.phase === 'choose' || a.phase === 'fetch') {
+      const pad = this.cargo.pads[0];
+      if (nodeId === 'f16bp') this.hud.toast(pad ? `Here ${a.phase === 'fetch' ? 'it is' : 'they are'}: pick up ${a.phase === 'fetch' ? `the <b>${nodeById[pad.id].name}</b> fragment` : 'a fragment'} (<kbd>E</kbd>).` : '', 'info', 3000);
+      else this.hud.toast(`Your fragment${a.phase === 'fetch' ? '' : 's'} ${a.phase === 'fetch' ? 'is' : 'are'} back at the <b>${nodeById.f16bp.name}</b> junction.`, 'info', 3500);
+      return true;
     }
-    if (a.phase === 'done') return;
+    return a.phase === 'done';
+  }
+
+  /**
+   * What walking a road does to the molecule in hand. The road's substrate and
+   * product depend on the direction walked. Carrying the substrate: the enzyme
+   * transforms it. Carrying the product already (a triose fragment leaving the
+   * aldolase junction on its own road): it rides along unchanged. Anything else
+   * is the wrong road for what you hold.
+   */
+  roadEffect(edge, from, to) {
+    const forward = edge.from === from;
+    const substrate = forward ? edge.from : edge.to;
+    const product = forward ? edge.to : edge.from;
+    const held = this.cargo.heldId;
+    if (held === substrate) return { kind: 'transform', substrate, product };
+    if (held === product) return { kind: 'carry', substrate, product };
+    return { kind: 'mismatch', substrate, product };
+  }
+
+  // ------------------------------------------------------------ delivery
+  arriveDelivery(nodeId) {
+    const a = this.active;
+    if (this.arriveEmptyHanded(nodeId)) return;
     if (nodeId === a.current) { this.refreshGuidance(); return; }
     const move = explainMove(a.current, nodeId, a.blocked);
     if (!move.ok) {
@@ -229,24 +299,38 @@ export class MissionManager {
       return;
     }
     const edge = move.edges[0];
+    const eff = this.roadEffect(edge, a.current, nodeId);
+    if (eff.kind === 'mismatch') {
+      a.wrongTurns++;
+      this.sound.play('wrong');
+      this.player.emote('No');
+      this.hud.toast(`<b>Wrong road for what you carry.</b> ${edge.enzyme} works on ${nodeById[eff.substrate].name} and leads to ${nodeById[eff.product].name}, but you are holding <b>${nodeById[this.cargo.heldId].name}</b>.<br><span class="muted small">Walk back to ${nodeById[a.current].name} and take the ${nodeById[this.cargo.heldId].name} road.</span>`, 'bad', 7000);
+      this.world.setBeacon(a.current);
+      return;
+    }
+    const prev = a.current;
     a.current = nodeId;
     a.visited.push(nodeId);
     a.visitedSet.add(nodeId);
     a.doneReactions.add(edge.id);
-    a.log.push({ enzyme: edge.enzyme, from: a.visited[a.visited.length - 2], to: nodeId });
-    // the enzyme acts on what you carry
-    this.cargo?.transformTo(nodeId);
-    this.sound.play('transform');
+    a.log.push({ enzyme: edge.enzyme, from: prev, to: nodeId });
     const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
-    this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[a.visited[a.visited.length - 2]].name} into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
+    if (eff.kind === 'transform') {
+      // the enzyme acts on what you carry
+      this.cargo.transformTo(nodeId);
+      this.sound.play('transform');
+      this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[prev].name} into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
+    } else {
+      this.sound.play('checkpoint');
+      this.hud.toast(`Your <b>${nodeById[nodeId].name}</b> fragment came down the ${edge.enzyme} road, as it should.`, 'ok', 3500);
+    }
 
-    // the aldolase fork splits the sugar in two: the other triose waits at its own plaza
-    const forward = edge.from === a.visited[a.visited.length - 2];
-    if ((edge.id === 'aldolase' || edge.id === 'aldolase_dhap') && forward && !a.halves && this.cargo) {
-      const otherNode = edge.id === 'aldolase' ? 'dhap' : 'gap';
-      a.halves = { delivered: 0, otherNode, otherId: otherNode };
-      this.cargo.spawnAt(otherNode, otherNode);
-      setTimeout(() => this.hud.toast(`<b>Aldolase split your sugar.</b> You carry the <b>${nodeById[nodeId].name}</b> half; the other three carbons went to the <b>${nodeById[otherNode].name}</b> plaza. Deliver this half, then come back for the other: one glucose, two trioses.`, 'info', 9000), 1200);
+    // walking an aldolase road with the whole hexose: it splits on the way, the other triose is left at the junction
+    if ((edge.id === 'aldolase' || edge.id === 'aldolase_dhap') && eff.kind === 'transform' && eff.substrate === 'f16bp' && !a.halves) {
+      const other = edge.id === 'aldolase' ? 'dhap' : 'gap';
+      a.halves = { delivered: 0 };
+      this.cargo.spawnAt('f16bp', other, other);
+      setTimeout(() => this.hud.toast(`<b>Aldolase split your sugar.</b> You carry the <b>${nodeById[nodeId].name}</b> half; the other three carbons, <b>${nodeById[other].name}</b>, were left at the ${nodeById.f16bp.name} junction. Deliver this half, then go back for the other: one hexose, two trioses.`, 'info', 9000), 1200);
     }
 
     const required = a.mission.requiredReactions || [];
@@ -266,17 +350,21 @@ export class MissionManager {
   refreshGuidance() {
     const a = this.active;
     if (!a) return;
+    if (a.phase === 'pickup') { this.world.setRoute([], null); this.world.setBeacon(a.mission.start); return; }
     if (a.mission.type === 'clinical') {
       const cp = a.mission.checkpoints[a.checkpointIndex];
       this.world.setRoute([], null);
       this.world.setBeacon(cp ? cp.at : null);
       return;
     }
-    const path = routeVia(a.current, a.mission.target, a.mission.requiredReactions || [], a.doneReactions, a.blocked);
+    if (a.phase === 'choose' || a.phase === 'fetch') { this.world.setRoute([], null); this.world.setBeacon('f16bp'); return; }
+    // plan from what you hold: a fragment at the junction must leave by its own road
+    const held = this.cargo.heldId;
+    const from = held && held !== a.current ? held : a.current;
+    let path = routeVia(from, a.mission.target, a.mission.requiredReactions || [], a.doneReactions, a.blocked);
+    if (path && from !== a.current) path = [a.current, ...path];
     a.plannedPath = path;
     const edges = path ? edgesForPath(path, a.blocked) : [];
-    if (a.phase === 'pickup') { this.world.setRoute([], null); this.world.setBeacon(a.mission.start); return; }
-    if (a.phase === 'fetch') { this.world.setRoute([], null); this.world.setBeacon(a.halves.otherNode); return; }
     if (a.mission.guidance === 'full') {
       this.world.setRoute(edges.map((e) => e.id), edges[0]?.id ?? null);
       this.world.setBeacon(path && path.length > 1 ? path[1] : a.mission.target);
@@ -343,16 +431,33 @@ export class MissionManager {
   // ------------------------------------------------------------ clinical
   async arriveClinical(nodeId) {
     const a = this.active;
+    if (this.arriveEmptyHanded(nodeId)) return;
     const nextCp = a.mission.checkpoints[a.checkpointIndex];
     const allowedCrossing = nextCp && nextCp.crossBarrier && nextCp.at === nodeId;
     if (nodeId !== a.current) {
       const move = explainMove(a.current, nodeId, a.blocked);
+      const held = this.cargo.heldId;
       if (!move.ok && !allowedCrossing) {
         a.wrongTurns++;
         this.sound.play(move.reason === 'blocked' ? 'blocked' : 'wrong');
-        this.hud.toast(`<b>${move.reason === 'blocked' ? 'Road closed.' : 'Wrong turn.'}</b> ${move.message}`, 'bad', 6000);
-      } else if (move.ok) {
-        a.doneReactions.add(move.edges[0].id);
+        this.hud.toast(`<b>${move.reason === 'blocked' ? 'Road closed.' : 'Wrong turn.'}</b> ${move.message}<br><span class="muted small">Your ${nodeById[held].name} sample is unchanged.</span>`, 'bad', 6000);
+      } else if (!move.ok && allowedCrossing) {
+        // over the barricade with the sample untouched: the missing enzyme never acted on it
+        this.sound.play('blocked');
+        this.hud.toast(`You climb over the barricade still holding <b>${nodeById[held].name}</b>: with the enzyme missing, nothing here can turn it into ${nodeById[nodeId].name}.`, 'info', 7000);
+      } else {
+        const edge = move.edges[0];
+        a.doneReactions.add(edge.id);
+        const eff = this.roadEffect(edge, a.current, nodeId);
+        if (eff.kind === 'transform') {
+          // a working enzyme acts on the sample (the aldolase roads just take the sample's own half along)
+          this.cargo.transformTo(nodeId);
+          this.sound.play('transform');
+          const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
+          this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[eff.substrate].name} sample into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
+        } else {
+          this.hud.toast(`Your ${nodeById[held].name} sample rides along the ${edge.enzyme} road unchanged: it works on ${nodeById[eff.substrate].name}.`, 'info', 4000);
+        }
       }
       a.current = nodeId;
       a.visitedSet.add(nodeId);
@@ -414,9 +519,11 @@ export class MissionManager {
       for (const id of a.visited) route.push({ label: nodeById[id].name, state: id === a.current ? 'current' : 'done' });
       if (a.current !== m.target) route.push({ label: nodeById[m.target].name + ' (destination)', state: 'target' });
       const req = (m.requiredReactions || []).map((r) => `${a.doneReactions.has(r) ? '✔' : '○'} ${reactionById[r].enzyme}`).join(' · ');
-      const half = a.halves ? ` (half ${Math.min(2, a.halves.delivered + 1)} of 2)` : '';
+      const half = a.halves ? ` (fragment ${Math.min(2, a.halves.delivered + 1)} of 2)` : '';
+      const waiting = this.cargo?.pads[0];
       const carrying = a.phase === 'pickup' ? `Pick up the <b>${nodeById[m.start].name}</b> from the glowing pad.` :
-        a.phase === 'fetch' ? `First half delivered. Go back to the <b>${nodeById[a.halves.otherNode].name}</b> plaza and pick up the <b>${nodeById[a.halves.otherId].name}</b> half.` :
+        a.phase === 'choose' ? `Two fragments lie at the <b>${nodeById.f16bp.name}</b> junction. Pick up <b>GAP</b> or <b>DHAP</b> and take it down its own road.` :
+        a.phase === 'fetch' ? `First fragment delivered. Go back to the <b>${nodeById.f16bp.name}</b> junction for the <b>${waiting ? nodeById[waiting.id].name : 'other'}</b> fragment.` :
         a.phase === 'carry' ? `Carrying: <b>${nodeById[this.cargo?.heldId || a.current].name}</b>${half} · deliver to <b>${nodeById[m.target].name}</b>.` :
         `Delivered to <b>${nodeById[m.target].name}</b>.`;
       this.hud.setMission({
@@ -426,7 +533,9 @@ export class MissionManager {
       });
     } else {
       const route = m.checkpoints.map((cp, i) => ({ label: cp.title, state: i < a.checkpointIndex ? 'done' : i === a.checkpointIndex ? 'current' : undefined }));
-      this.hud.setMission({ name: m.title, objective: `Investigate: follow the beacon to <b>${nodeById[m.checkpoints[a.checkpointIndex]?.at || m.start].name}</b>.`, route, showAbandon: true });
+      const objective = a.phase === 'pickup' ? `Pick up the patient's <b>${nodeById[m.start].name}</b> sample from the glowing pad.` :
+        `Sample: <b>${nodeById[this.cargo?.heldId || a.current].name}</b> · follow the beacon to <b>${nodeById[m.checkpoints[a.checkpointIndex]?.at || m.start].name}</b>.`;
+      this.hud.setMission({ name: m.title, objective, route, showAbandon: true });
     }
   }
 

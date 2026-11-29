@@ -54,7 +54,7 @@ export class Player {
     const p = this.group.position;
     const nx = THREE.MathUtils.clamp(p.x + Math.sin(this.heading) * this.speed * dt, -this.bounds, this.bounds);
     const nz = THREE.MathUtils.clamp(p.z + Math.cos(this.heading) * this.speed * dt, -this.bounds, this.bounds);
-    const c = this.clamp(nx, nz);
+    const c = this.clamp(nx, nz, p.x, p.z);
     // sliding along a kerb: if the clamp removed most of the motion, slow the animation too
     const moved = Math.hypot(c.x - p.x, c.z - p.z);
     const wanted = Math.hypot(nx - p.x, nz - p.z);

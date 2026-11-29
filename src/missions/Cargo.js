@@ -4,29 +4,36 @@ import { nodeById } from '../graph.js';
 import { NODE_POSITIONS, WORLD } from '../data/layout.js';
 
 /**
- * The thing you carry on a delivery. A molecule sits on a glowing pad at the
- * start plaza; once picked up it floats in the explorer's hands (a child of
- * the camera). Each enzyme road transforms it into the product with a burst,
- * and the destination shows a delivery pad with a ghost of the product due.
+ * The molecule you carry. Molecules sit on glowing pads at plazas (a pad can be
+ * placed on the side of the plaza that faces a given road); once picked up the
+ * molecule floats in the explorer's hands as a child of the camera. Enzyme
+ * roads transform it with a burst; the destination shows a delivery pad with a
+ * ghost of the product due.
  */
 export class Cargo {
   constructor(scene, camera) {
     this.scene = scene;
     this.camera = camera;
-    this.pad = null;          // pick-up pad group (world)
-    this.held = null;         // molecule group held in front of the camera
+    this.pads = [];           // { group, nodeId, id }
+    this.held = null;
     this.heldId = null;
-    this.dropoff = null;      // delivery pad group (world)
+    this.dropoff = null;
     this.bursts = [];
     this.time = 0;
     this.padMat = new THREE.MeshStandardMaterial({ color: 0xffcc4d, emissive: 0xffb020, emissiveIntensity: 1.2, roughness: 0.4, metalness: 0.2 });
   }
 
-  // ---- placement helpers -----------------------------------------------------------
-  padPosition(nodeId) {
+  /** Pad position on the ring: toward `towardNode` if given, else east of the pedestal. */
+  padPosition(nodeId, towardNode = null) {
     const p = NODE_POSITIONS[nodeId];
-    const r = WORLD.plazaInner + 0.8;    // just inside the walkable ring, beside the pedestal
-    return new THREE.Vector3(p.x + r, 0.45, p.z);
+    const r = WORLD.plazaInner + 0.8;
+    let dx = 1, dz = 0;
+    if (towardNode && NODE_POSITIONS[towardNode]) {
+      const q = NODE_POSITIONS[towardNode];
+      const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      dx = (q.x - p.x) / len; dz = (q.z - p.z) / len;
+    }
+    return new THREE.Vector3(p.x + dx * r, 0.45, p.z + dz * r);
   }
 
   molecule(id, height) {
@@ -34,11 +41,10 @@ export class Cargo {
     return buildMolecule(m.smiles || 'C', { seed: m.id.length * 7 + m.name.length, height });
   }
 
-  // ---- pick-up pad -------------------------------------------------------------------
-  spawnAt(nodeId, metaboliteId) {
-    if (this.pad) { this.scene.remove(this.pad); this.pad = null; }
+  // ---- pads -------------------------------------------------------------------------
+  spawnAt(nodeId, metaboliteId, towardNode = null) {
     const g = new THREE.Group();
-    g.position.copy(this.padPosition(nodeId));
+    g.position.copy(this.padPosition(nodeId, towardNode));
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.08, 10, 48), this.padMat);
     ring.rotation.x = Math.PI / 2;
     g.add(ring);
@@ -54,23 +60,33 @@ export class Cargo {
     g.add(mol);
     g.userData.mol = mol;
     this.scene.add(g);
-    this.pad = g;
-    this.padNode = nodeId;
-    this.padId = metaboliteId;
+    const pad = { group: g, nodeId, id: metaboliteId };
+    this.pads.push(pad);
+    return pad;
   }
 
-  canPickUp(playerPos) {
-    return !!this.pad && !this.held && Math.hypot(playerPos.x - this.pad.position.x, playerPos.z - this.pad.position.z) < 3.2;
+  /** The closest pad within reach, or null. Only while the hands are empty. */
+  nearestPad(playerPos, range = 3.2) {
+    if (this.held) return null;
+    let best = null, bestD = range;
+    for (const pad of this.pads) {
+      const d = Math.hypot(playerPos.x - pad.group.position.x, playerPos.z - pad.group.position.z);
+      if (d < bestD) { bestD = d; best = pad; }
+    }
+    return best;
   }
 
-  pickUp() {
-    if (!this.pad) return null;
-    const id = this.padId;
-    this.scene.remove(this.pad);
-    this.pad = null;
-    this.hold(id);
+  pickUpPad(pad) {
+    this.scene.remove(pad.group);
+    this.pads = this.pads.filter((p) => p !== pad);
+    this.hold(pad.id);
     this.burst(this.camera.position.clone().add(new THREE.Vector3(0, -0.6, 0)), 0xffcc4d);
-    return id;
+    return pad.id;
+  }
+
+  removePads() {
+    for (const pad of this.pads) this.scene.remove(pad.group);
+    this.pads = [];
   }
 
   // ---- held molecule --------------------------------------------------------------------
@@ -78,7 +94,7 @@ export class Cargo {
     if (this.held) this.camera.remove(this.held);
     const mol = this.molecule(id, 0.55);
     mol.position.set(0.52, -0.62, -1.35);
-    mol.userData.pop = 1;              // scale punch on arrival
+    mol.userData.pop = 1;
     this.camera.add(mol);
     this.held = mol;
     this.heldId = id;
@@ -90,8 +106,13 @@ export class Cargo {
     const worldPos = new THREE.Vector3();
     this.held.getWorldPosition(worldPos);
     this.hold(id);
-    this.held.userData.pop = 0.0001;   // grows in from nothing
+    this.held.userData.pop = 0.0001;
     this.burst(worldPos, 0x9fe6c8);
+  }
+
+  /** Put the held molecule down (no pad). */
+  dropHeld() {
+    if (this.held) { this.camera.remove(this.held); this.held = null; this.heldId = null; }
   }
 
   canDeliver(playerPos, targetNode) {
@@ -102,7 +123,7 @@ export class Cargo {
 
   deliver() {
     const id = this.heldId;
-    if (this.held) { this.camera.remove(this.held); this.held = null; this.heldId = null; }
+    this.dropHeld();
     if (this.dropoff) { this.burst(this.dropoff.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xffcc4d, 90); this.scene.remove(this.dropoff); this.dropoff = null; }
     return id;
   }
@@ -118,7 +139,6 @@ export class Cargo {
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.0, 14, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x5ee0c1, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     beam.position.y = 7;
     g.add(beam);
-    // ghost of the product that is due
     const ghost = this.molecule(metaboliteId, 1.3);
     ghost.traverse((o) => {
       if (o.isMesh || o.isInstancedMesh) {
@@ -149,18 +169,21 @@ export class Cargo {
   }
 
   clear() {
-    if (this.pad) { this.scene.remove(this.pad); this.pad = null; }
-    if (this.held) { this.camera.remove(this.held); this.held = null; this.heldId = null; }
+    this.removePads();
+    this.dropHeld();
     if (this.dropoff) { this.scene.remove(this.dropoff); this.dropoff = null; }
   }
 
   update(dt) {
     this.time += dt;
     const t = this.time;
-    for (const g of [this.pad, this.dropoff]) {
-      if (!g) continue;
-      g.userData.mol.rotation.y = t * 0.8;
-      g.userData.mol.position.y = 0.9 + Math.sin(t * 2) * 0.12;
+    for (const pad of this.pads) {
+      pad.group.userData.mol.rotation.y = t * 0.8;
+      pad.group.userData.mol.position.y = 0.9 + Math.sin(t * 2) * 0.12;
+    }
+    if (this.dropoff) {
+      this.dropoff.userData.mol.rotation.y = t * 0.8;
+      this.dropoff.userData.mol.position.y = 0.9 + Math.sin(t * 2) * 0.12;
     }
     if (this.held) {
       this.held.rotation.y = t * 0.6;

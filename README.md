@@ -57,6 +57,11 @@ npm run check      # validates the biochemistry graph and mission definitions (n
 - **Movement on the pathways only.** The explorer can walk only on reaction roads and plaza rings (each plaza
   is a roundabout around its landmark). The position is projected onto the nearest walkable strip every
   frame, so every journey is a sequence of real reactions, which is what builds the mental map.
+- **One-way roads are one-way.** An irreversible reaction (hexokinase, PFK-1, pyruvate kinase, PDH, the
+  bypasses…) physically cannot be walked against its arrow: you are stopped at the plaza edge with a note on why.
+  To come back you need the bypass road, exactly as the cell does. The mitochondrial stub (acetyl-CoA,
+  citrate) has no way back at all in this valley, so those plazas offer a “walk back” to the last plaza of
+  the main loop.
 - **Explorable 3D world** of 26 metabolite plazas and 34 enzyme roads with direction markers (one-way vs
   reversible), timber signposts listing cofactors, a brick-walled mitochondrion with arched gates where roads
   cross the membrane, and iron gates toward future worlds. Geography is fixed (`src/data/layout.js`).
@@ -91,25 +96,31 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   crackle near the furnace, paced footsteps, UI blips, arrival chimes, wrong-turn buzzes, checkpoint bells, a
   mission-complete fanfare, and a soft generative music bed. Starts on the first click or keypress.
 - **Minimap**: north-up map of every node and road, highlighted route, blocked roads, visited plazas.
-- **Carry the molecule.** On a delivery the starting metabolite sits on a glowing pad; pick it up with `E`
-  and it floats in your hands. Every enzyme road you walk transforms what you carry into the product (with a
-  burst and a note of the cofactors in and out), so the molecule in your hands is always what you really have.
-  The destination shows a delivery pad with a translucent ghost of the product due; set it down there to finish.
-  Crossing aldolase splits what you carry: the other triose waits on a pad at its own plaza, and the run only
-  completes once both halves have been delivered (one glucose, two pyruvates).
-- **Delivery missions (6)** with route validation on every arrival. Walking a one-way road backwards or
-  crossing a road closed by a deficiency is a wrong turn, with an explanation (e.g. “Pyruvate kinase is
+- **Carry the molecule.** Every mission starts with a metabolite on a glowing pad right in front of you; pick
+  it up with `E` and it floats in your hands. Every enzyme road you walk transforms what you carry into the
+  product (with a burst and a note of the cofactors in and out), so the molecule in your hands is always what
+  you really have. On a delivery the destination shows a pad with a translucent ghost of the product due; set
+  it down there to finish. On a clinical case you carry the patient's sample: a working enzyme transforms it,
+  a closed road leaves it untouched (you reach Pyruvate Junction still holding PEP).
+- **The aldolase split.** At the fructose-1,6-bisphosphate junction, “Split with aldolase” puts the two
+  three-carbon fragments down on two pads, GAP beside the GAP road and DHAP beside the DHAP road. You choose
+  which to carry; a fragment only accepts its own road (DHAP on the GAP road is a wrong turn), and the run
+  only completes once both fragments have been delivered (one glucose, two pyruvates). Walking an aldolase
+  road with the whole hexose still in hand splits it on the way and leaves the other fragment at the junction.
+- **Delivery missions (6)** with route validation on every arrival. Crossing a road closed by a deficiency, or
+  taking a fragment down the wrong road, is a wrong turn with an explanation (e.g. “Pyruvate kinase is
   one-way… use the bypass: pyruvate carboxylase then PEPCK”).
-  1. *First Delivery* – glucose → pyruvate, fully guided. Aldolase splits the sugar: you deliver one triose, walk
-     back for the other (DHAP must pass triose phosphate isomerase on the way), and deliver that too.
+  1. *First Delivery* – glucose → pyruvate, fully guided. Split the sugar at the aldolase junction, deliver one
+     fragment, walk back for the other (DHAP must pass triose phosphate isomerase on the way), and deliver that too.
   2. *Same Delivery, No Map Lights* – unguided repeat.
   3. *Fetch NADPH from the Gardens* – glucose → ribose-5-P, must use the G6PD road (hint key available).
   4. *Stock the Warehouse* – glucose → glycogen, unguided.
   5. *Through the Mitochondrial Gate* – F1,6-BP → acetyl-CoA, unguided.
   6. *The Way Back* – pyruvate → glucose through the four gluconeogenesis bypass enzymes.
-- **Clinical mysteries (2)**: a deficiency closes a road (barricade with a pulsing lamp); investigation
-  checkpoints with retrieval questions; a debrief listing mechanism, accumulation, deficit, diversions,
-  triggers and findings. *G6PD deficiency* and *pyruvate kinase deficiency*.
+- **Clinical mysteries (2)**: a deficiency closes a road (barricade with a pulsing lamp); you carry the
+  patient's sample through the valley; investigation checkpoints with retrieval questions; a debrief listing
+  mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency* and *pyruvate kinase
+  deficiency*.
 - **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
   missions unlocking in order, spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`.
 - **Data-driven biochemistry**: nodes, edges, direction, cofactors, compartments, regulation and deficiencies

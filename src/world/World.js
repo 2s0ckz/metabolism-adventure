@@ -17,6 +17,28 @@ const PATHWAY_COLORS = {
 const HIGHLIGHT = 0xffcc4d;
 const NEXT = 0x5ee0c1;
 
+/**
+ * Plazas you can walk into but never out of once one-way roads are enforced:
+ * every plaza not in the main loop (reachable from glucose and able to return
+ * to it along walkable road directions). In Glycolysis Valley that is the
+ * mitochondrial stub: acetyl-CoA and citrate.
+ */
+function findTrapNodes() {
+  const out = new Map(), back = new Map();
+  const add = (m, a, b) => { if (!m.has(a)) m.set(a, []); m.get(a).push(b); };
+  for (const r of REACTIONS) {
+    add(out, r.from, r.to); add(back, r.to, r.from);
+    if (r.reversible) { add(out, r.to, r.from); add(back, r.from, r.to); }
+  }
+  const reach = (m, start) => {
+    const seen = new Set([start]), stack = [start];
+    while (stack.length) for (const n of m.get(stack.pop()) || []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+    return seen;
+  };
+  const fwd = reach(out, 'glucose'), rev = reach(back, 'glucose');
+  return new Set(METABOLITES.map((m) => m.id).filter((id) => !(fwd.has(id) && rev.has(id))));
+}
+
 export class World {
   constructor(scene, renderer, { sunDirection }) {
     this.scene = scene;
@@ -32,6 +54,7 @@ export class World {
     this.time = 0;
     this.obstacles = [];        // {x,z,r} footprints vegetation must avoid (buildings, gates)
     this.obstacleSources = [];
+    this.trapNodes = findTrapNodes();   // plazas with no walkable way back (one-way roads only lead in)
     this.buildTerrain();
   }
 
@@ -501,6 +524,32 @@ export class World {
       if (over < bestD) { bestD = over; best = { x: cx + lx / lat * half, z: cz + lz / lat * half }; }
     }
     return best || { x, z };
+  }
+
+  /**
+   * One-way roads: an irreversible reaction cannot be walked against its arrow.
+   * Given the current position and the intended next one, returns the intended
+   * position, or, when the step would move backwards along a one-way road strip
+   * (between the two plazas), the same step with its backward component removed,
+   * plus the road that stopped it.
+   */
+  oneWayCheck(px, pz, nx, nz) {
+    const plazaR = WORLD.plazaRadius + 0.2;
+    for (const e of this.edges.values()) {
+      if (e.data.reversible) continue;
+      const ax = e.a.x + e.offset.x, az = e.a.z + e.offset.z;
+      const dx = e.dir.x, dz = e.dir.z;
+      const tN = (nx - ax) * dx + (nz - az) * dz;
+      if (tN < plazaR || tN > e.len - plazaR) continue;          // inside a plaza: free
+      const lat = Math.abs(-(nx - ax) * dz + (nz - az) * dx);
+      if (lat > e.width / 2 + 0.3) continue;                       // not on this strip
+      const tP = (px - ax) * dx + (pz - az) * dz;
+      if (tN < tP - 1e-4) {
+        const back = tP - tN;
+        return { x: nx + dx * back, z: nz + dz * back, blockedBy: e };
+      }
+    }
+    return { x: nx, z: nz };
   }
 
   lakeDistance(p) {

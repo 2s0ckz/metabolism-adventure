@@ -47,17 +47,31 @@ const world = new World(scene, renderer, { sunDirection: sky.sunDirection });
 const loadingText = document.querySelector('#loading p');
 assetProgress.listeners.push((p) => { loadingText.textContent = `Loading photoscanned assets… ${p.done}/${p.total}`; });
 await world.init();
+const hud = new HUD();
 
-const player = new Player(scene, WORLD.spawn, world.terrain, (x, z) => world.clampToNetwork(x, z));
+// movement stays on the network, and one-way roads cannot be walked against their arrow
+let oneWayToastAt = -1e9;
+const player = new Player(scene, WORLD.spawn, world.terrain, (x, z, px, pz) => {
+  const c = world.clampToNetwork(x, z);
+  if (px === undefined) return c;
+  const o = world.oneWayCheck(px, pz, c.x, c.z);
+  if (!o.blockedBy) return c;
+  if (performance.now() - oneWayToastAt > 5000) {
+    oneWayToastAt = performance.now();
+    const r = o.blockedBy.data;
+    sound.play('blocked');
+    hud.toast(`<b>One-way road.</b> ${r.enzyme} is irreversible: it only runs ${nodeById[r.from].abbr} → ${nodeById[r.to].abbr}.${r.bypassOf ? '' : ' The cell needs a bypass enzyme to come back this way.'}`, 'bad', 5000);
+  }
+  return world.clampToNetwork(o.x, o.z);
+});
 player.setFirstPerson(true);
 const rig = new CameraRig(camera);
 const input = new Input(renderer.domElement, { joystick: document.getElementById('joystick') });
 input.pointerLockWanted = !IS_TOUCH;
-const hud = new HUD();
 const minimap = new Minimap(document.getElementById('minimap'));
 scene.add(camera);                       // so the carried molecule (a child of the camera) renders
 const cargo = new Cargo(scene, camera);
-const missions = new MissionManager({ world, player, hud, sound, cargo });
+const missions = new MissionManager({ world, player, hud, sound, cargo, rig });
 const postfx = setupPostFX(renderer, scene, camera);
 camera.fov = 68;
 camera.updateProjectionMatrix();
