@@ -137,8 +137,12 @@ export class World {
       if (walkway) {
         color = 0xffffff;
         roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-        // planks run under the decks; the railings stop just outside each deck's rim
-        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, len - 2 * (WORLD.plazaRadius + 1.1)), roadMat);
+        // planks run under the decks; the railings start where the walkway has cleared the deck rim and any
+        // neighbouring walkway that leaves the same deck at a narrow angle
+        const plankStart = WORLD.plazaRadius * 0.6;                                   // distance of the plank end from each plaza centre
+        const fromClear = Math.min(this.railClearance(r.from, dir, width, r.id), len / 2);
+        const toClear = Math.min(this.railClearance(r.to, dir.clone().negate(), width, r.id), len / 2);
+        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, roadLen, { railStart: -roadLen / 2 + (fromClear - plankStart), railEnd: roadLen / 2 - (toClear - plankStart) }), roadMat);
         road.castShadow = true;
       } else {
         color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
@@ -147,7 +151,8 @@ export class World {
         road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, roadLen, 1, 1, 8), roadMat);
       }
       road.position.copy(mid);
-      road.position.y = 0.09;
+      // overlapping walkways near a deck get a few millimetres of height between them so the planks never flicker
+      road.position.y = 0.09 + (walkway ? (this.edges.size % 6) * 0.006 : 0);
       road.rotation.y = yaw;
       road.receiveShadow = true;
       group.add(road);
@@ -222,7 +227,7 @@ export class World {
    * pair of bearers underneath, and post-and-rail railings on both sides.
    * Built as one vertex-coloured geometry, centred, running along +z.
    */
-  walkwayGeometry(width, length, railLength = length) {
+  walkwayGeometry(width, length, railLength = length, { railStart = null, railEnd = null } = {}) {
     const parts = [];
     const wood = [0xcfa36c, 0xc2955f, 0xd8ad78, 0xb98a56];
     const dark = PALETTE.woodDark;
@@ -239,27 +244,53 @@ export class World {
       beam.translate(x, -0.17, 0);
       parts.push({ geo: beam, color: dark });
     }
-    // railings are shorter than the planks: they stop at the deck edges so rails from different walkways never cross
-    const rl = Math.max(0, railLength);
+    // railings are shorter than the planks: they stop at the deck edges, or further out where two walkways
+    // leave a deck at a narrow angle and overlap, so rails from different walkways never cross
+    const z0 = railStart ?? -railLength / 2, z1 = railEnd ?? railLength / 2;
+    const rl = z1 - z0;
     if (rl > 0.5) {
       const postEvery = 2.6, posts = Math.max(1, Math.round(rl / postEvery));
       for (const side of [-1, 1]) {
         const x = side * (width / 2 + 0.28);
         for (let i = 0; i <= posts; i++) {
-          const z = -rl / 2 + (i / posts) * rl;
+          const z = z0 + (i / posts) * rl;
           const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
           post.translate(x, 0.5, z);
           parts.push({ geo: post, color: dark });
         }
         const rail = new THREE.BoxGeometry(0.1, 0.08, rl);
-        rail.translate(x, 1.0, 0);
+        rail.translate(x, 1.0, (z0 + z1) / 2);
         parts.push({ geo: rail, color: wood[0] });
         const mid = new THREE.BoxGeometry(0.06, 0.06, rl);
-        mid.translate(x, 0.55, 0);
+        mid.translate(x, 0.55, (z0 + z1) / 2);
         parts.push({ geo: mid, color: dark });
       }
     }
     return mergeColored(parts);
+  }
+
+  /**
+   * How far from a plaza centre a walkway must run before its railing may
+   * start: past the deck rim, and past the point where every other road leaving
+   * that plaza at a narrow angle has moved clear of this one's rails.
+   */
+  railClearance(nodeId, dir, width, selfId) {
+    const p = NODE_POSITIONS[nodeId];
+    let d = WORLD.plazaRadius + 1.1;
+    for (const r of REACTIONS) {
+      if (r.id === selfId || (r.from !== nodeId && r.to !== nodeId)) continue;
+      const q = NODE_POSITIONS[r.from === nodeId ? r.to : r.from];
+      const v = new THREE.Vector3(q.x - p.x, 0, q.z - p.z).normalize();
+      const cos = THREE.MathUtils.clamp(dir.dot(v), -1, 1);
+      const theta = Math.acos(cos);
+      if (theta > Math.PI / 2 - 0.01) continue;
+      const otherW = r.pathway === 'glycolysis' ? WORLD.roadWidth + 1.0 : WORLD.roadWidth;
+      const needed = width / 2 + otherW / 2 + 1.1;            // both decks of planks plus both rails
+      const sep = 2 * Math.sin(theta / 2);
+      if (sep < 1e-3) continue;
+      d = Math.max(d, needed / sep);
+    }
+    return d;
   }
 
   /** A round plank deck for a plaza over the cloud (radial boards), plus a wide lower platform for its building. */
