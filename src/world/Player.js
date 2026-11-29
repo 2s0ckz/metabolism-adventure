@@ -9,7 +9,7 @@ export class Player {
     this.terrain = terrain;
     this.clamp = clamp;   // keeps the explorer on roads and plazas
     this.group = new THREE.Group();
-    this.group.position.set(spawn.x, terrain.heightAt(spawn.x, spawn.z), spawn.z);
+    this.group.position.set(spawn.x, terrain.heightAt(spawn.x, spawn.z, { walk: true }), spawn.z);
     this.heading = 0;        // yaw the character faces (0 = +z, south)
     this.speed = 0;
     this.bounds = 272;       // the kingdom's south-east islets reach z ≈ 265
@@ -28,7 +28,7 @@ export class Player {
   get running() { return this.speed > WALK + 2; }
 
   teleport(x, z) {
-    this.group.position.set(x, this.terrain.heightAt(x, z), z);
+    this.group.position.set(x, this.terrain.heightAt(x, z, { walk: true }), z);
     this.speed = 0;
   }
 
@@ -60,7 +60,7 @@ export class Player {
     const wanted = Math.hypot(nx - p.x, nz - p.z);
     if (wanted > 1e-4 && moved < wanted * 0.35) this.speed *= 0.9;
     p.x = c.x; p.z = c.z;
-    p.y += (this.terrain.heightAt(p.x, p.z) - p.y) * Math.min(1, dt * 14);
+    p.y += (this.terrain.heightAt(p.x, p.z, { walk: true }) - p.y) * Math.min(1, dt * 14);   // walkways float over the cloud
     this.group.rotation.y = this.heading;
 
     const state = this.speed < 0.6 ? 'Idle' : this.speed > WALK + 2 ? 'Running' : 'Walking';

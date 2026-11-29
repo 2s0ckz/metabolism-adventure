@@ -221,8 +221,8 @@ export const MISSIONS = [
     start: 'acetylcoa',
     target: 'oaa',
     unlockAfter: 'm5-mito',
-    description: 'Through the castle gate: carry acetyl-CoA once round the citric acid cycle, from the furnace to oxaloacetate, with the route lit.',
-    intro: 'Welcome to the TCA Kingdom, the walled city inside the mitochondrion. The furnace has made acetyl-CoA. Carry it to the castle, where citrate synthase joins it to oxaloacetate, then follow the wheel clockwise through eight reactions until you are back at oxaloacetate. Watch the signs: three NADH, one FADH2 and one GTP are loaded on the way, and two carbons leave as CO2.',
+    description: 'Over the cliff and onto the walkways: carry acetyl-CoA once round the citric acid cycle, from the furnace to oxaloacetate, with the route lit.',
+    intro: 'Welcome to the Citric Acid Roundabout, high above the clouds inside the mitochondrion. The furnace has made acetyl-CoA. Carry it to the castle, where citrate synthase joins it to oxaloacetate, then follow the wheel clockwise through eight reactions until you are back at oxaloacetate. Watch the signs: three NADH, one FADH2 and one GTP are loaded on the way, and two carbons leave as CO2.',
     questions: [
       { prompt: 'Which enzyme is the rate-limiting step of the citric acid cycle?',
         choices: ['Citrate synthase', 'Isocitrate dehydrogenase', 'Alpha-ketoglutarate dehydrogenase', 'Succinate dehydrogenase'],
@@ -265,7 +265,7 @@ export const MISSIONS = [
     requiredReactions: ['pcc', 'mcm'],
     unlockAfter: 'm8-dark-wheel',
     description: 'Bring propionyl-CoA into the kingdom through the two vitamin-dependent enzymes and round the wheel to oxaloacetate: anaplerosis, the filling-up of the cycle.',
-    intro: 'A fatty acid with an odd number of carbons has been burned down to its last three: propionyl-CoA, waiting at the silo outside the walls. Carboxylate it (biotin), rearrange it (vitamin B12), and it enters the wheel as succinyl-CoA. Finish the turn at oxaloacetate. This is anaplerosis: fuel that adds carbons to the cycle instead of burning away as CO2. Press H if you need a hint.',
+    intro: 'A fatty acid with an odd number of carbons has been burned down to its last three: propionyl-CoA, waiting at the silo at the far end of the walkways. Carboxylate it (biotin), rearrange it (vitamin B12), and it enters the wheel as succinyl-CoA. Finish the turn at oxaloacetate. This is anaplerosis: fuel that adds carbons to the cycle instead of burning away as CO2. Press H if you need a hint.',
     questions: [
       { prompt: 'Which two vitamins do propionyl-CoA carboxylase and methylmalonyl-CoA mutase need, respectively?',
         choices: ['Biotin and vitamin B12', 'Thiamine and biotin', 'Vitamin B6 and folate', 'Riboflavin and vitamin B12'],

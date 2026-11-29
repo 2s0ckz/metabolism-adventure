@@ -3,7 +3,6 @@ import { loadModel, placeModel } from './assets.js';
 import { buildMolecule } from './molecules.js';
 import { flattenMaterials } from './stylized.js';
 import { structureMaterials, citrusMaterials } from './materials.js';
-import { candyCaneGeometry, vegetationMaterial } from './stylized.js';
 export { structureMaterials };
 
 /**
@@ -50,18 +49,6 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null, t
 
   (async () => {
     const M = theme === 'citrus' ? citrusMaterials() : structureMaterials();
-
-    // candy country: a pair of candy-cane posts flank every valley plaza
-    if (theme === 'candy') {
-      for (const a of [Math.PI * 0.15, Math.PI * 1.15]) {
-        const cane = new THREE.Mesh(candyCaneGeometry(seed + a * 10), vegetationMaterial);
-        cane.position.set(Math.cos(a) * 2.3, 0, Math.sin(a) * 2.3);
-        cane.scale.setScalar(2.2);
-        cane.rotation.y = -a + Math.PI / 2;
-        cane.castShadow = true;
-        g.add(cane);
-      }
-    }
 
     // ---- the statue -------------------------------------------------------------------
     const nAtoms = smiles ? (smiles.replace(/[^A-Z]/g, '').length) : 10;

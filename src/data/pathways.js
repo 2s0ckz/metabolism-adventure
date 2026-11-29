@@ -12,10 +12,10 @@ export const REGIONS = {
     blurb: 'The oxidative branch makes NADPH; the non-oxidative branch makes ribose-5-phosphate.' },
   shunt: { id: 'shunt', name: 'Rapoport-Luebering Shunt', color: 0xe07a7a, uiColor: '#e07a7a',
     blurb: 'A red-cell side loop that makes 2,3-BPG, which lowers haemoglobin oxygen affinity.' },
-  mito: { id: 'mito', name: 'Mitochondrial Gateway', color: 0xc8694a, uiColor: '#c8694a',
-    blurb: 'Inside the double membrane. Pyruvate enters here on its way to the TCA Kingdom.' },
-  tca: { id: 'tca', name: 'TCA Kingdom', color: 0xb04a6a, uiColor: '#b04a6a',
-    blurb: 'The walled city of the citric acid cycle: eight reactions in a ring that burn acetyl-CoA to CO2 and load NADH, FADH2 and GTP for the power station.' },
+  mito: { id: 'mito', name: 'Mitochondrial Cliff', color: 0xc8694a, uiColor: '#c8694a',
+    blurb: 'The valley ends at the inner membrane, a cliff edge. Pyruvate crosses it and the roads carry on over the clouds.' },
+  tca: { id: 'tca', name: 'Citric Acid Roundabout', color: 0xe0923a, uiColor: '#e0923a',
+    blurb: 'High above the clouds, on plank walkways: the citric acid cycle, eight reactions in a ring that burn acetyl-CoA to CO2 and load NADH, FADH2 and GTP for the electron transport chain.' },
   frontier: { id: 'frontier', name: 'Frontier', color: 0x8a94a6, uiColor: '#8a94a6',
     blurb: 'Roads that lead to worlds not built yet.' }
 };
@@ -97,15 +97,15 @@ export const METABOLITES = [
   // Mitochondrial gateway
   { id: 'acetylcoa', smiles: 'CC(=O)SCCNC(=O)CCNC(=O)C(O)C(C)(C)COP(=O)(O)OP(=O)(O)O', name: 'Acetyl-CoA', abbr: 'Ac-CoA', region: 'mito', compartment: 'mitochondrion',
     landmark: 'furnace',
-    blurb: 'Two carbons bound to coenzyme A. The common fuel of the TCA cycle, made from pyruvate, fatty acids and ketogenic amino acids. The furnace feeds the kingdom\'s great wheel.' },
+    blurb: 'Two carbons bound to coenzyme A. The common fuel of the TCA cycle, made from pyruvate, fatty acids and ketogenic amino acids. The furnace just past the cliff feeds the roundabout\'s great wheel.' },
   { id: 'oaa', smiles: 'OC(=O)CC(=O)C(=O)O', name: 'Oxaloacetate', abbr: 'OAA', region: 'tca', compartment: 'mitochondrion',
     landmark: 'bridge',
     blurb: 'Where the wheel closes. Made from pyruvate by biotin-dependent pyruvate carboxylase, or from malate by malate dehydrogenase. Condenses with acetyl-CoA to start another turn, or leaves (as malate or aspartate) to become PEP for gluconeogenesis.' },
 
-  // TCA Kingdom: the citric acid cycle, clockwise from the castle
+  // Citric Acid Roundabout: the cycle, clockwise from the castle
   { id: 'citrate', smiles: 'OC(=O)CC(O)(CC(=O)O)C(=O)O', name: 'Citrate', abbr: 'Cit', region: 'tca', compartment: 'mitochondrion',
     landmark: 'castle',
-    blurb: 'Castle of the TCA Kingdom. Six carbons: acetyl-CoA plus oxaloacetate, joined by citrate synthase. Citrate also inhibits PFK-1, and when it leaves to the cytosol it carries acetyl units for fatty acid synthesis.' },
+    blurb: 'Castle of the Citric Acid Roundabout. Six carbons: acetyl-CoA plus oxaloacetate, joined by citrate synthase. Citrate also inhibits PFK-1, and when it leaves to the cytosol it carries acetyl units for fatty acid synthesis.' },
   { id: 'isocitrate', smiles: 'OC(C(CC(=O)O)C(=O)O)C(=O)O', name: 'Isocitrate', abbr: 'Isocit', region: 'tca', compartment: 'mitochondrion',
     landmark: 'wheel',
     blurb: 'Citrate rearranged by aconitase (via cis-aconitate) so that the hydroxyl sits on a carbon that can be oxidised. The great wheel turns here: the next step is the rate-limiting one.' },

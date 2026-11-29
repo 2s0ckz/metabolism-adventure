@@ -152,27 +152,63 @@ class SoundEngine {
   // ---------------------------------------------------------------- music bed
   setupMusic() {
     const c = this.ctx;
-    this.chords = [
-      [261.63, 329.63, 392.0, 493.88],   // Cmaj7
-      [220.0, 261.63, 329.63, 392.0],    // Am7
-      [174.61, 220.0, 261.63, 329.63],   // Fmaj7
-      [196.0, 246.94, 293.66, 329.63]    // G6
-    ];
-    this.pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    // two beds: the valley's warm pad in C, and the roundabout's airy lydian bed an octave up
+    this.beds = {
+      valley: {
+        chords: [
+          [261.63, 329.63, 392.0, 493.88],   // Cmaj7
+          [220.0, 261.63, 329.63, 392.0],    // Am7
+          [174.61, 220.0, 261.63, 329.63],   // Fmaj7
+          [196.0, 246.94, 293.66, 329.63]    // G6
+        ],
+        scale: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5],
+        wave: 'triangle', filter: 650, level: 0.035, octave: 0.5, hold: [9, 3], pluckRate: 0.45, pluckRelease: 1.6, bell: false
+      },
+      cloud: {
+        chords: [
+          [349.23, 440.0, 523.25, 659.25, 783.99],   // Fmaj9 (lydian colour over the C bed)
+          [392.0, 493.88, 587.33, 739.99],           // Gmaj7
+          [440.0, 523.25, 659.25, 783.99, 987.77],   // Am9
+          [329.63, 415.3, 493.88, 622.25]            // Emaj7, a lift before it comes round again
+        ],
+        scale: [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.5, 1479.98],
+        wave: 'sine', filter: 1400, level: 0.03, octave: 1, hold: [13, 4], pluckRate: 0.28, pluckRelease: 3.2, bell: true
+      }
+    };
+    this.zone = 'valley';
     this.padFilter = c.createBiquadFilter(); this.padFilter.type = 'lowpass'; this.padFilter.frequency.value = 650; this.padFilter.Q.value = 0.7;
     this.padFilter.connect(this.buses.music);
     this.padVoices = [];
+    this.chordIndex = 0;
     this.playChord(0);
+  }
+
+  get bed() { return this.beds[this.zone] || this.beds.valley; }
+
+  /** Switch the music bed ('valley' | 'cloud'); the current chord fades into the new bed's first chord. */
+  setZone(zone) {
+    if (!this.beds || zone === this.zone) return;
+    this.zone = zone;
+    if (!this.started) return;
+    this.padFilter.frequency.setTargetAtTime(this.bed.filter, this.ctx.currentTime, 2.5);
+    this.chordIndex = 0;
+    this.playChord(0);
+    this.chordTimer = this.bed.hold[0];
+    if (zone === 'cloud') {
+      // a soft rising shimmer as you step out over the clouds
+      [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => this.tone({ freq: f, type: 'sine', attack: 0.4 + i * 0.35, hold: 0.3, release: 2.5, peak: 0.05, bus: 'music' }));
+    }
   }
 
   playChord(idx) {
     const c = this.ctx, t = c.currentTime;
-    for (const v of this.padVoices) { v.g.gain.setTargetAtTime(0.0001, t, 1.2); v.o.stop(t + 5); }
+    const bed = this.bed;
+    for (const v of this.padVoices) { v.g.gain.setTargetAtTime(0.0001, t, 1.6); v.o.stop(t + 6); }
     this.padVoices = [];
-    for (const f of this.chords[idx]) {
+    for (const f of bed.chords[idx % bed.chords.length]) {
       for (const det of [-6, 6]) {
-        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f / 2; o.detune.value = det;
-        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.setTargetAtTime(0.035, t, 1.6);
+        const o = c.createOscillator(); o.type = bed.wave; o.frequency.value = f * bed.octave; o.detune.value = det;
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.setTargetAtTime(bed.level, t, 2.0);
         o.connect(g).connect(this.padFilter); o.start(t);
         this.padVoices.push({ o, g });
       }
@@ -180,9 +216,12 @@ class SoundEngine {
   }
 
   pluck() {
-    const f = this.pentatonic[Math.floor(Math.random() * this.pentatonic.length)];
-    this.tone({ freq: f, type: 'sine', attack: 0.005, hold: 0.02, release: 1.6, peak: 0.05, bus: 'music' });
-    this.tone({ freq: f * 2, type: 'sine', attack: 0.005, hold: 0.01, release: 0.8, peak: 0.012, bus: 'music' });
+    const bed = this.bed;
+    const f = bed.scale[Math.floor(Math.random() * bed.scale.length)];
+    this.tone({ freq: f, type: 'sine', attack: 0.005, hold: 0.02, release: bed.pluckRelease, peak: 0.05, bus: 'music' });
+    this.tone({ freq: f * 2, type: 'sine', attack: 0.005, hold: 0.01, release: bed.pluckRelease * 0.5, peak: 0.012, bus: 'music' });
+    // the cloud bed's plucks ring like little bells: a quiet inharmonic partial on top
+    if (bed.bell) this.tone({ freq: f * 2.76, type: 'sine', attack: 0.004, hold: 0.01, release: bed.pluckRelease * 0.6, peak: 0.008, bus: 'music' });
   }
 
   // ---------------------------------------------------------------- sfx
@@ -254,9 +293,9 @@ class SoundEngine {
       this.stepTimer -= dt * speed;
       if (this.stepTimer <= 0) { this.footstep(running); this.stepTimer = running ? 5.2 : 4.4; }
     } else this.stepTimer = 0.1;
-    // birds
+    // birds (fewer and farther up in the clouds)
     this.birdTimer -= dt;
-    if (this.birdTimer <= 0) { this.bird(); this.birdTimer = 2.5 + Math.random() * 7; }
+    if (this.birdTimer <= 0) { this.bird(); this.birdTimer = (this.zone === 'cloud' ? 9 : 2.5) + Math.random() * 7; }
     // water and fire proximity
     const w = Math.max(0, 1 - waterDist / 45);
     this.waterGain.gain.setTargetAtTime(w * w * 0.5, t, 0.3);
@@ -265,11 +304,11 @@ class SoundEngine {
     // music
     this.chordTimer -= dt;
     if (this.chordTimer <= 0) {
-      this.chordIndex = (this.chordIndex + 1) % this.chords.length;
+      this.chordIndex = (this.chordIndex + 1) % this.bed.chords.length;
       this.playChord(this.chordIndex);
-      this.chordTimer = 9 + Math.random() * 3;
+      this.chordTimer = this.bed.hold[0] + Math.random() * this.bed.hold[1];
     }
-    if (Math.random() < dt * 0.45) this.pluck();
+    if (Math.random() < dt * this.bed.pluckRate) this.pluck();
   }
 }
 

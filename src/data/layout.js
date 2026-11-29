@@ -52,26 +52,24 @@ export const NODE_POSITIONS = {
   propionylcoa:     { x: 136, z: 258 }
 };
 
-// Compartment boundaries drawn as walls. Roads that cross a wall get a gate.
-export const COMPARTMENTS = [
-  { id: 'mito', name: 'Mitochondrion', center: { x: 66, z: 196 }, radius: 74, color: 0xa2543a }
-];
+// Compartment boundaries drawn as walls (none at present: the mitochondrion is
+// the cloud zone below, entered over a cliff rather than through a wall).
+export const COMPARTMENTS = [];
 
 // A lake south-west of the valley; Lactate's cave and the Alanine ferry sit on its shore.
 export const LAKE = { x: -66, z: 160, r: 36 };
 
-// The TCA Kingdom is a sky island: inside this circle the land is solid; beyond
-// it, south-east of the valley, the ground falls away into a sea of cloud and the
-// roads from Pyruvate Junction become causeways. (Aerobic metabolism lives up in
-// the air; the kingdom is citrus country, the valley is candy country.)
-// r: the solid island (a little wider than the kingdom wall); the gateway plazas
-// outside the wall sit on islets joined by causeways. zone: everything within this
-// radius is styled as kingdom (citrus) rather than valley (candy).
-export const SKY_ISLAND = { x: 66, z: 196, r: 80, zone: 112 };
+// The Citric Acid Roundabout lies above the clouds. South-east of Pyruvate
+// Junction the valley ends at a cliff (the mitochondrial membrane) and the land
+// falls away; from there on the roads are wooden plank walkways over a sea of
+// golden cloud, with nothing around but cloud and the odd citrus slice.
+// The cloud zone is the corner x > CLOUD_ZONE.x, z > CLOUD_ZONE.z, with edges
+// `fade` metres wide where the cliff drops.
+export const CLOUD_ZONE = { x: 22, z: 124, fade: 14 };
 
-/** 'kingdom' on and around the sky island, 'valley' everywhere else: picks flora and building style. */
+/** 'cloud' beyond the cliff (the roundabout), 'valley' everywhere else: picks flora, walkways and building style. */
 export function zoneAt(x, z) {
-  return Math.hypot(x - SKY_ISLAND.x, z - SKY_ISLAND.z) < SKY_ISLAND.zone ? 'kingdom' : 'valley';
+  return x > CLOUD_ZONE.x && z > CLOUD_ZONE.z ? 'cloud' : 'valley';
 }
 
 // Ground tint patches per region (purely decorative).

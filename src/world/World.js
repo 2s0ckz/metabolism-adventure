@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { METABOLITES, REACTIONS, REGIONS, PATHWAY_LABELS } from '../data/pathways.js';
-import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES, WORLD, LAKE, SKY_ISLAND, zoneAt } from '../data/layout.js';
+import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES, WORLD, LAKE, CLOUD_ZONE, zoneAt } from '../data/layout.js';
 import { nodeById, reactionsBetween } from '../graph.js';
 import { makeLabel } from './labels.js';
 import { buildLandmark, buildGate, structureMaterials } from './landmarks.js';
 import { citrusMaterials } from './materials.js';
-import { candyCaneGeometry, InstancedField, vegetationMaterial } from './stylized.js';
+import { mergeColored, PALETTE } from './stylized.js';
 import { Terrain, distToSegment } from './terrain.js';
 import { buildLake } from './water.js';
 import { buildVegetation } from './vegetation.js';
@@ -63,6 +63,7 @@ export class World {
     this.buildRoads();
     this.buildNodes();
     this.buildCompartments();
+    this.buildCliffGates();
     this.buildRegionTints();
     // building footprints are known once the landmark builders have run their async setup
     await new Promise((r) => setTimeout(r, 0));
@@ -70,30 +71,9 @@ export class World {
     for (const { group, landmark } of this.obstacleSources) {
       for (const o of landmark.userData.obstacles || []) this.obstacles.push({ x: group.position.x + o.x, z: group.position.z + o.z, r: o.r });
     }
-    this.vegetation = await buildVegetation(this.scene, this.renderer, this.terrain, (x, z, margin) => this.isClear(x, z, margin), { sunDirection: this.sunDirection, zoneAt });
-    this.buildCandyCanes();
+    // vegetation never grows where the land has dropped away into cloud
+    this.vegetation = await buildVegetation(this.scene, this.renderer, this.terrain, (x, z, margin) => this.isClear(x, z, margin) && this.terrain.chasmAt(x, z) < 0.3, { sunDirection: this.sunDirection, zoneAt });
     return this;
-  }
-
-  /** Candy country: striped candy-cane posts line the valley roads at the plaza approaches. */
-  buildCandyCanes() {
-    const field = new InstancedField(candyCaneGeometry(900), 400, vegetationMaterial);
-    for (const e of this.edges.values()) {
-      const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
-      if (zoneAt(a.x, a.z) !== 'valley' || zoneAt(b.x, b.z) !== 'valley') continue;
-      const right = new THREE.Vector3(-e.dir.z, 0, e.dir.x);
-      const usable = e.len - WORLD.plazaRadius * 2.6;
-      const count = Math.max(1, Math.floor(usable / 11));
-      for (let i = 0; i < count; i++) {
-        const t = WORLD.plazaRadius * 1.3 + (i + 0.5) * (usable / count);
-        for (const side of [-1, 1]) {
-          const p = a.clone().add(e.dir.clone().multiplyScalar(t)).add(right.clone().multiplyScalar(side * (e.width / 2 + 1.1)));
-          if (!this.isClear(p.x, p.z, -1.4)) continue;      // skip the building and gate footprints
-          field.add(p.x, this.heightAt(p.x, p.z), p.z, 2.1 + ((i * 7 + side) % 3) * 0.2, side > 0 ? Math.PI : 0);
-        }
-      }
-    }
-    this.scene.add(field.finalize());
   }
 
   // ---------------------------------------------------------------- terrain
@@ -107,14 +87,13 @@ export class World {
         nodes.push({ x: c.center.x + Math.cos(a) * c.radius, z: c.center.z + Math.sin(a) * c.radius });
       }
     }
-    this.terrain = new Terrain({ size: WORLD.size, network: { nodes, segments }, lake: LAKE, island: SKY_ISLAND });
+    this.terrain = new Terrain({ size: WORLD.size, network: { nodes, segments }, lake: LAKE, cloudZone: CLOUD_ZONE });
     this.scene.add(this.terrain.mesh);
   }
 
   heightAt(x, z) { return this.terrain.heightAt(x, z); }
 
   isClear(x, z, margin = 2) {
-    if (this.terrain.chasmAt(x, z) > 0.3) return false;      // nothing grows in the cloud sea
     for (const n of this.nodes.values()) if (Math.hypot(n.pos.x - x, n.pos.z - z) < WORLD.plazaRadius + 1.5 + margin) return false;
     for (const e of this.edges.values()) {
       const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
@@ -150,29 +129,38 @@ export class World {
       const yaw = Math.atan2(dir.x, dir.z);
       const group = new THREE.Group();
 
-      const color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
-      const roadMat = M.road.clone();
-      roadMat.color.setHex(color);
-      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
-        if (roadMat[k]) { roadMat[k] = roadMat[k].clone(); roadMat[k].repeat.set(1, len / 6); roadMat[k].needsUpdate = true; }
-      }
       const width = r.pathway === 'glycolysis' ? WORLD.roadWidth + 1.0 : WORLD.roadWidth;
       const roadLen = len - WORLD.plazaRadius * 1.2;
-      const road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, roadLen, 1, 1, 8), roadMat);
+      // roads that reach into the cloud zone are plank walkways with rails; the rest are sand roads with kerbs
+      const walkway = zoneAt(a.x, a.z) === 'cloud' || zoneAt(b.x, b.z) === 'cloud';
+      let color, roadMat, road;
+      if (walkway) {
+        color = 0xffffff;
+        roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen), roadMat);
+        road.castShadow = true;
+      } else {
+        color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
+        roadMat = M.road.clone();
+        roadMat.color.setHex(color);
+        road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, roadLen, 1, 1, 8), roadMat);
+      }
       road.position.copy(mid);
       road.position.y = 0.09;
       road.rotation.y = yaw;
       road.receiveShadow = true;
       group.add(road);
 
-      for (const side of [-1, 1]) {
-        const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, roadLen), M.kerb);
-        kerb.position.copy(mid).add(right.clone().multiplyScalar(side * (width / 2 + 0.16)));
-        kerb.position.y = 0.15;
-        kerb.rotation.y = yaw;
-        kerb.receiveShadow = true;
-        kerb.castShadow = true;
-        group.add(kerb);
+      if (!walkway) {
+        for (const side of [-1, 1]) {
+          const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.3, roadLen), M.kerb);
+          kerb.position.copy(mid).add(right.clone().multiplyScalar(side * (width / 2 + 0.16)));
+          kerb.position.y = 0.15;
+          kerb.rotation.y = yaw;
+          kerb.receiveShadow = true;
+          kerb.castShadow = true;
+          group.add(kerb);
+        }
       }
 
       // painted direction markers
@@ -228,6 +216,71 @@ export class World {
     }
   }
 
+  /**
+   * A plank walkway over the cloud: alternating boards across the width, a
+   * pair of bearers underneath, and post-and-rail railings on both sides.
+   * Built as one vertex-coloured geometry, centred, running along +z.
+   */
+  walkwayGeometry(width, length) {
+    const parts = [];
+    const wood = [0xcfa36c, 0xc2955f, 0xd8ad78, 0xb98a56];
+    const dark = PALETTE.woodDark;
+    const plankW = 0.62, gap = 0.06;
+    const count = Math.floor(length / (plankW + gap));
+    const start = -length / 2 + ((length - count * (plankW + gap)) / 2);
+    for (let i = 0; i < count; i++) {
+      const g = new THREE.BoxGeometry(width + 0.3, 0.14, plankW);
+      g.translate((i % 3 === 0 ? 0.04 : -0.03), 0, start + i * (plankW + gap) + plankW / 2);
+      parts.push({ geo: g, color: wood[(i * 7) % wood.length] });
+    }
+    for (const x of [-width / 2 + 0.3, width / 2 - 0.3]) {
+      const beam = new THREE.BoxGeometry(0.22, 0.22, length);
+      beam.translate(x, -0.17, 0);
+      parts.push({ geo: beam, color: dark });
+    }
+    const postEvery = 2.6, posts = Math.max(2, Math.round(length / postEvery));
+    for (const side of [-1, 1]) {
+      const x = side * (width / 2 + 0.28);
+      for (let i = 0; i <= posts; i++) {
+        const z = -length / 2 + (i / posts) * length;
+        const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
+        post.translate(x, 0.5, z);
+        parts.push({ geo: post, color: dark });
+      }
+      const rail = new THREE.BoxGeometry(0.1, 0.08, length);
+      rail.translate(x, 1.0, 0);
+      parts.push({ geo: rail, color: wood[0] });
+      const mid = new THREE.BoxGeometry(0.06, 0.06, length);
+      mid.translate(x, 0.55, 0);
+      parts.push({ geo: mid, color: dark });
+    }
+    return mergeColored(parts);
+  }
+
+  /** A round plank deck for a plaza over the cloud (radial boards), plus a wide lower platform for its building. */
+  deckGeometry(radius) {
+    const parts = [];
+    const wood = [0xcfa36c, 0xc2955f, 0xd8ad78];
+    const n = 28;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 0.92) / n) * Math.PI * 2;
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.lineTo(Math.cos(a0) * radius, Math.sin(a0) * radius);
+      shape.lineTo(Math.cos((a0 + a1) / 2) * radius * 1.01, Math.sin((a0 + a1) / 2) * radius * 1.01);
+      shape.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+      shape.lineTo(0, 0);
+      const g = new THREE.ExtrudeGeometry(shape, { depth: 0.16, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);
+      parts.push({ geo: g, color: wood[i % wood.length] });
+    }
+    const rim = new THREE.TorusGeometry(radius, 0.14, 8, 64);
+    rim.rotateX(Math.PI / 2);
+    rim.translate(0, 0.18, 0);
+    parts.push({ geo: rim, color: PALETTE.woodDark });
+    return mergeColored(parts);
+  }
+
   makeArrow(material, reversible) {
     const g = new THREE.Group();
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3), material);
@@ -280,17 +333,35 @@ export class World {
     for (const m of METABOLITES) {
       const pos = this.nodePos(m.id);
       const region = REGIONS[m.region];
-      const theme = zoneAt(pos.x, pos.z) === 'kingdom' ? 'citrus' : 'candy';
+      const inCloud = zoneAt(pos.x, pos.z) === 'cloud';
+      const theme = inCloud ? 'citrus' : 'candy';
       const M = theme === 'citrus' ? citrusMaterials() : this.M;
       const group = new THREE.Group();
       group.position.copy(pos);
-      group.position.y = Math.min(0, this.heightAt(pos.x, pos.z));
+      group.position.y = Math.min(0, this.terrain.heightAt(pos.x, pos.z, { walk: true }));
 
-      const plaza = new THREE.Mesh(new THREE.CylinderGeometry(WORLD.plazaRadius, WORLD.plazaRadius + 0.5, 0.4, 48), M.cobble);
-      plaza.position.y = 0.2;
-      plaza.receiveShadow = true;
-      plaza.castShadow = true;
-      group.add(plaza);
+      if (inCloud) {
+        // over the cloud the plaza is a round plank deck, on a wider platform that carries its building and gate
+        const deck = new THREE.Mesh(this.deckGeometry(WORLD.plazaRadius + 0.5), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+        deck.position.y = 0.24;
+        deck.receiveShadow = true;
+        deck.castShadow = true;
+        group.add(deck);
+        const platform = new THREE.Mesh(new THREE.CylinderGeometry(16, 15.2, 0.5, 40), M.planksDark);
+        platform.position.y = -0.2;
+        platform.receiveShadow = true;
+        group.add(platform);
+        const planks = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 0.1, 40), M.planks);
+        planks.position.y = 0.05;
+        planks.receiveShadow = true;
+        group.add(planks);
+      } else {
+        const plaza = new THREE.Mesh(new THREE.CylinderGeometry(WORLD.plazaRadius, WORLD.plazaRadius + 0.5, 0.4, 48), M.cobble);
+        plaza.position.y = 0.2;
+        plaza.receiveShadow = true;
+        plaza.castShadow = true;
+        group.add(plaza);
+      }
 
       // stone kerb ring with a thin metal inlay in the region colour
       const kerbMat = M.kerb;
@@ -387,7 +458,7 @@ export class World {
 
   // ---------------------------------------------------------------- walls
   buildCompartments() {
-    const M = citrusMaterials();      // the kingdom wall: white stone with tangerine caps
+    const M = this.M;
     for (const c of COMPARTMENTS) {
       const centre = new THREE.Vector3(c.center.x, 0, c.center.z);
       const gates = [];
@@ -397,46 +468,70 @@ export class World {
       const n = Math.round(c.radius * 2.2);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
-        for (const [rad, mat, h, w] of [[c.radius, M.brickWhite, 3.4, 1.1], [c.radius, M.slate, 0.5, 1.3], [c.radius - 2.4, M.stone, 2.2, 0.8]]) {
+        for (const [rad, mat, h, w] of [[c.radius, M.brickRed, 3.4, 1.1], [c.radius - 2.4, M.stone, 2.2, 0.8]]) {
           const p = new THREE.Vector3(centre.x + Math.cos(a) * rad, 0, centre.z + Math.sin(a) * rad);
           if (gates.some((g) => g.distanceTo(p) < 4.8)) continue;
           const seg = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, w), mat);
           seg.position.copy(p);
-          seg.position.y = mat === M.slate ? 3.4 + h / 2 : h / 2;
+          seg.position.y = h / 2;
           seg.rotation.y = -a + Math.PI / 2;
           seg.castShadow = true;
           seg.receiveShadow = true;
           this.scene.add(seg);
         }
       }
-      for (const g of gates) {
-        const dirOut = g.clone().sub(centre).normalize();
-        const arch = new THREE.Group();
-        arch.position.copy(g);
-        arch.rotation.y = Math.atan2(dirOut.x, dirOut.z);
-        for (const x of [-3.4, 3.4]) {
-          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), M.brickWhite);
-          pillar.position.set(x, 3.2, 0);
-          pillar.castShadow = true;
-          arch.add(pillar);
-          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.1, 4), M.slate);
-          cap.position.set(x, 7.6, 0);
-          cap.rotation.y = Math.PI / 4;
-          arch.add(cap);
-        }
-        const top = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.9, 1.3), M.brickRed);
-        top.position.y = 6.6;
-        top.castShadow = true;
-        arch.add(top);
-        const lbl = makeLabel('Mitochondrial membrane', { fontSize: 30, scale: 0.008, sub: 'carrier proteins · double membrane', bg: 'rgba(120,70,30,0.9)', border: '#f4cf4e' });
-        lbl.position.y = 8.6;
-        arch.add(lbl);
-        this.scene.add(arch);
+      for (const g of gates) this.scene.add(this.membraneArch(g, g.clone().sub(centre).normalize()));
+    }
+  }
+
+  /** The inner-membrane arch: white pillars with tangerine caps and a sign. */
+  membraneArch(position, dirOut) {
+    const M = citrusMaterials();
+    const arch = new THREE.Group();
+    arch.position.copy(position);
+    arch.rotation.y = Math.atan2(dirOut.x, dirOut.z);
+    for (const x of [-3.4, 3.4]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), M.brickWhite);
+      pillar.position.set(x, 3.2, 0);
+      pillar.castShadow = true;
+      arch.add(pillar);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.1, 4), M.slate);
+      cap.position.set(x, 7.6, 0);
+      cap.rotation.y = Math.PI / 4;
+      arch.add(cap);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.9, 1.3), M.brickRed);
+    top.position.y = 6.6;
+    top.castShadow = true;
+    arch.add(top);
+    const lbl = makeLabel('Mitochondrial membrane', { fontSize: 30, scale: 0.008, sub: 'the cliff edge · carrier proteins · double membrane', bg: 'rgba(120,70,30,0.9)', border: '#f4cf4e' });
+    lbl.position.y = 8.6;
+    arch.add(lbl);
+    return arch;
+  }
+
+  /**
+   * Where a road leaves the valley and heads out over the cloud, an arch marks
+   * the inner membrane at the cliff edge, and a short run of cliff-side fence
+   * either side of it.
+   */
+  buildCliffGates() {
+    for (const e of this.edges.values()) {
+      const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
+      const za = zoneAt(a.x, a.z) === 'cloud', zb = zoneAt(b.x, b.z) === 'cloud';
+      if (za === zb) continue;
+      // walk along the road to where the ground falls away
+      let t0 = 0, t1 = 1;
+      for (let i = 0; i < 24; i++) {
+        const tm = (t0 + t1) / 2;
+        const p = a.clone().lerp(b, tm);
+        const over = this.terrain.chasmAt(p.x, p.z) > 0.5;
+        if (over === zb) t1 = tm; else t0 = tm;
       }
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(c.radius - 0.5, 64), new THREE.MeshStandardMaterial({ color: 0xf4c86a, transparent: true, opacity: 0.16, depthWrite: false, roughness: 1 }));
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.set(centre.x, 0.03, centre.z);
-      this.scene.add(floor);
+      const p = a.clone().lerp(b, (t0 + t1) / 2);
+      const dirOut = zb ? e.dir.clone() : e.dir.clone().negate();
+      this.scene.add(this.membraneArch(p, dirOut));
+      this.obstacles.push({ x: p.x, z: p.z, r: 4.5 });
     }
   }
 

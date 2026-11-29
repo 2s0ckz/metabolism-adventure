@@ -12,7 +12,7 @@ import { MissionManager } from './missions/MissionManager.js';
 import { Cargo } from './missions/Cargo.js';
 import { sound } from './audio/sound.js';
 import { progress as assetProgress } from './world/assets.js';
-import { WORLD, NODE_POSITIONS } from './data/layout.js';
+import { WORLD, NODE_POSITIONS, zoneAt } from './data/layout.js';
 import { REGIONS, PATHWAY_LABELS } from './data/pathways.js';
 import { validateGraph, nodeById } from './graph.js';
 
@@ -203,6 +203,7 @@ function frame() {
   const p = player.position;
   const waterDist = Math.min(world.lakeDistance(p), Math.max(0, Math.hypot(p.x - fountain.x, p.z - fountain.z) - 3) + 10);
   const fireDist = Math.hypot(p.x - furnace.x, p.z - furnace.z);
+  sound.setZone(zoneAt(p.x, p.z) === 'cloud' ? 'cloud' : 'valley');   // the roundabout has its own music bed
   sound.update(dt, { speed: player.speed, running: player.running, waterDist, fireDist });
 
   locTimer += dt;

@@ -80,8 +80,9 @@ export class Input {
       for (const t of e.changedTouches) {
         if (t.identifier === this.joy.id) this.moveJoystick(t);
         else if (t.identifier === this.lookTouch.id) {
+          // dragging grabs the world on touch: drag right turns left, drag down looks up
           this.dragDX -= (t.clientX - this.lookTouch.x) * 1.6;
-          this.dragDY += (t.clientY - this.lookTouch.y) * 1.6;
+          this.dragDY -= (t.clientY - this.lookTouch.y) * 1.6;
           this.lookTouch.x = t.clientX;
           this.lookTouch.y = t.clientY;
         }

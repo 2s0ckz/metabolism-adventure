@@ -22,8 +22,9 @@ export class MissionManager {
   }
 
   // ------------------------------------------------------------ unlock logic
-  isUnlocked(m) {
-    return !m.unlockAfter || progress.isDone(m.unlockAfter);
+  /** Every mission is open from the start; `unlockAfter` only orders the board and the "next up" hint. */
+  isUnlocked() {
+    return true;
   }
 
   statusOf(m) {
@@ -52,7 +53,7 @@ export class MissionManager {
     }).join('');
     const dueCount = MISSIONS.filter((m) => progress.get(m.id) && progress.daysUntilDue(m.id) <= 0).length;
     const el = showCustom(`<h2>Mission Board</h2>
-      <p class="muted">Missions unlock in order. ${dueCount ? `<b>${dueCount}</b> mission${dueCount > 1 ? 's are' : ' is'} due for a spaced review.` : 'Replaying old routes without guidance builds spatial memory.'}</p>
+      <p class="muted">Play any mission in any order; they are listed in a sensible sequence. ${dueCount ? `<b>${dueCount}</b> mission${dueCount > 1 ? 's are' : ' is'} due for a spaced review.` : 'Replaying old routes without guidance builds spatial memory.'}</p>
       <div class="mission-list">${rows}</div>
       <div class="btn-row"><button class="btn secondary" id="board-close">Close</button>
       ${this.active ? '<button class="btn secondary" id="board-abandon">Abandon current mission</button>' : ''}
@@ -423,7 +424,7 @@ export class MissionManager {
     const next = MISSIONS.find((x) => x.unlockAfter === m.id);
     await showDialog(`<h2>Mission complete</h2>
       <p>Questions: <b>${correct}/${qs.length}</b> correct. Route mastery: ${'★'.repeat(progress.mastery(m.id)) || '☆'}</p>
-      ${next ? `<p>Unlocked: <b>${next.title}</b>. ${next.description}</p>` : '<p>You have finished every mission in Glycolysis Valley and the TCA Kingdom.</p>'}
+      ${next ? `<p>Next up: <b>${next.title}</b>. ${next.description}</p>` : '<p>That was the last mission in the sequence. Every mission stays open on the board.</p>'}
       <p class="muted small">Routes come back on the Mission Board for spaced review. Walk them again without guidance to build the map in your head.</p>`,
       [{ label: next ? 'Open mission board' : 'Explore freely', value: !!next }]).then((open) => { this.cleanup(); this.updateHud(); if (open) this.openBoard(); });
   }
@@ -501,7 +502,7 @@ export class MissionManager {
       <div class="stat-grid"><div class="stat"><div class="v">${a.correct}/${a.total}</div><div class="l">questions</div></div>
       <div class="stat"><div class="v">${fmtTime(timeSec)}</div><div class="l">time</div></div>
       <div class="stat"><div class="v">${a.wrongTurns}</div><div class="l">closed roads hit</div></div></div>
-      ${next ? `<p>Unlocked: <b>${next.title}</b>.</p>` : ''}`, [{ label: 'Close case', value: true }]);
+      ${next ? `<p>Next up: <b>${next.title}</b>.</p>` : ''}`, [{ label: 'Close case', value: true }]);
     this.cleanup();
     this.updateHud();
   }

@@ -1,4 +1,4 @@
-# Metabolism Adventure — Glycolysis Valley & TCA Kingdom (playable prototype)
+# Metabolism Adventure — Glycolysis Valley & the Citric Acid Roundabout (playable prototype)
 
 **Play it now:** <https://2s0ckz.github.io/metabolism-adventure/> (desktop with keyboard and mouse, or phone and
 tablet with touch: left joystick walks, push it to the rim to run, drag anywhere else to look, round buttons for
@@ -7,16 +7,19 @@ Inspect, Map and Missions; long-press Map for sound and graphics settings).
 A third-person 3D browser game for learning metabolic pathways the way you learn a city: metabolites are
 permanent places, enzyme reactions are the roads between them, and you walk the routes until you know them.
 
-Two worlds are built, joined by causeways:
+Two worlds are built, one above the other:
 
 - **Glycolysis Valley**, candy country: the ten glycolytic reactions from glucose to pyruvate, the glycogen
   branch, the pentose phosphate pathway, the 2,3-BPG shunt and the gluconeogenesis bypasses, in a pastel
-  meadow with lollipop and cotton-candy trees, gumdrop shrubs and candy-cane posts along the roads.
-- **The TCA Kingdom**, citrus country in the clouds: aerobic metabolism lives up in the air, so the walled
-  mitochondrion is a sky island south-east of the valley, ringed by a sea of cloud. Inside the white walls
-  the eight reactions of the citric acid cycle run clockwise around a great wheel, with orange, lemon and
-  lime trees between the plazas; the roads in from Pyruvate Junction are causeways over the cloud, and the
-  anaplerotic and nitrogen roads (propionyl-CoA, glutamate, aspartate) sit on islets outside the wall.
+  meadow with lollipop and cotton-candy trees, gumdrop shrubs, candy canes jutting out of the grass and
+  upside-down ice-cream cones standing in the meadow.
+- **The Citric Acid Roundabout**, above the clouds: aerobic metabolism lives up in the air. South-east of
+  Pyruvate Junction the valley ends at a cliff, the mitochondrial membrane (arches mark where each road
+  crosses it), and from there the roads are wooden plank walkways with railings over a sea of golden-hour
+  cloud. The eight reactions of the citric acid cycle run clockwise around a ring of plank decks, each with
+  its building (castle, great wheel, forge, Complex II power station, well…); the only other things out
+  there are the clouds and giant citrus slices (lemon, orange, lime, grapefruit) resting on them. The
+  roundabout has its own music.
 
 ## Run it
 
@@ -49,7 +52,7 @@ npm run check      # validates the biochemistry graph and mission definitions (n
 | --- | --- |
 | `W A S D` or arrow keys | Walk along the roads, relative to where you are looking |
 | `Shift` | Run |
-| Look around | Drag the view with the mouse (dragging grabs the world, so drag right to turn left); or click the view once to capture the mouse and look freely (`Esc` releases it) |
+| Look around | Drag the view with the mouse (dragging grabs the world, so drag right to turn left); or click the view once to capture the mouse and look freely (`Esc` releases it). On touch, dragging grabs the world in both axes: drag right to turn left, drag down to look up |
 | `E` | Inspect the nearest plaza (metabolite) or road (enzyme) |
 | `M` | Toggle the minimap |
 | `Tab` | Mission board |
@@ -68,15 +71,17 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   To come back you need the bypass road, exactly as the cell does. (Any plaza with no walkable way back to
   the main loop would offer a “walk back”; with the kingdom built there are none.)
 - **Explorable 3D world** of 35 metabolite plazas and 44 enzyme roads with direction markers (one-way vs
-  reversible), timber signposts listing cofactors, a white-walled mitochondrion (the TCA Kingdom) with arched
-  gates where roads cross the membrane, and iron gates toward future worlds. Geography is fixed
-  (`src/data/layout.js`).
+  reversible), timber signposts listing cofactors, membrane arches at the cliff edge, and iron gates toward
+  future worlds. Geography is fixed (`src/data/layout.js`).
 - **Two art directions in one map.** `zoneAt(x, z)` picks the style: the valley is candy country (lollipop
-  and cotton-candy trees among the meadow trees, gumdrop shrubs, candy-cane posts at every plaza and along
-  the roads); the kingdom is citrus country (orange, lemon and lime trees hung with fruit, cream and
-  tangerine buildings from `citrusMaterials()`, lime turf). Beyond the island's rim the terrain drops forty
-  metres into a sea of flat-shaded cloud puffs (`buildCloudSea` in `src/world/vegetation.js`), so the
-  roads out of Pyruvate Junction read as causeways and the gateway plazas as islets.
+  and cotton-candy trees among the meadow trees, gumdrop shrubs, tilted candy canes in the grass, ice-cream
+  cones); the roundabout is cloud country (plank walkways and decks built by `walkwayGeometry` /
+  `deckGeometry`, cream and tangerine buildings from `citrusMaterials()`). Beyond the cliff the terrain
+  drops forty metres and `buildCloudSea` (`src/world/vegetation.js`) fills the zone with two thousand
+  flat-shaded golden cloud puffs, sized by their distance from the walkways, and seventy citrus slices.
+- **Two music beds.** The procedural music switches with the zone: the valley's warm triangle-wave pad in C
+  with pentatonic plucks, and the roundabout's airy sine pad an octave up in lydian colours with slower,
+  bell-like plucks and fewer birds (`sound.setZone`).
 - **Molecule statues.** Every plaza has a ball-and-stick sculpture of its metabolite at the centre, generated
   from the molecule's SMILES string in `src/data/pathways.js` (a small parser builds the atom graph, a 3D force
   layout shapes it, CPK-coloured enamel atoms on bronze bonds), slowly turning on a stone pedestal. Glucose is
@@ -141,7 +146,8 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   deficiency*, *arsenic poisoning* (both lipoic-acid enzymes, PDH and α-KG dehydrogenase, closed at once)
   and *vitamin B12 deficiency* (methylmalonyl-CoA mutase).
 - **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
-  missions unlocking in order, spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`.
+  spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`. Every mission is open from the
+  start; the board lists them in a sensible order and the debrief suggests the next one.
 - **Data-driven biochemistry**: nodes, edges, direction, cofactors, compartments, regulation and deficiencies
   live in `src/data/`, separate from rendering. `scripts/check-graph.mjs` verifies, among other things, that
   gluconeogenesis is impossible without the bypass enzymes and that G6PD deficiency cuts off 6-PGL but not R5P.

@@ -27,7 +27,12 @@ export const PALETTE = {
   candyWhite: 0xfdf8f2, candyRed: 0xe85c6e, cottonPink: 0xf7bfdc, cottonBlue: 0xbfdcf4, cottonStick: 0xf3ecd8,
   // citrus country (TCA Kingdom)
   citrusLeaf: [0x6fae6a, 0x7fbc72, 0x5f9e62], orange: 0xf49a3c, lemon: 0xf5d64a, lime: 0xb8d34a,
-  cloud: 0xfdfdff, cloudShade: 0xc2cde4
+  cloud: 0xfff3e0, cloudShade: 0xe6ad7e,     // golden-hour cloud: warm white on top, peach-gold underneath
+  cone: 0xe3b36e, coneDark: 0xb98a4a, scoops: [0xf6b8cf, 0xfff3d6, 0xb9e3c4, 0xd7c6ef],
+  citrus: {
+    lemon: { rind: 0xf4d23c, pulp: 0xfbe88a }, orange: { rind: 0xf4912e, pulp: 0xfbb455 },
+    lime: { rind: 0xa8cf3a, pulp: 0xd6ec7e }, grapefruit: { rind: 0xf2a06a, pulp: 0xf37f8d }
+  }
 };
 
 const matCache = new Map();
@@ -254,23 +259,81 @@ export function candyCaneGeometry(seed, color = PALETTE.candyRed) {
   return out;
 }
 
-/** A soft cloud puff for the cloud sea: a cluster of flattened blobs, white on top and faintly blue below. Width ~1. */
+/** Copy per-face colours from coloured parts into a merged geometry (mergeColored gives each part one flat colour). */
+function mergeKeepingColors(parts) {
+  const out = mergeColored(parts.map((g) => ({ geo: g, color: 0xffffff })));
+  const col = out.attributes.color;
+  let k = 0;
+  for (const g of parts) { const pc = g.attributes.color; for (let i = 0; i < pc.count; i++, k++) col.setXYZ(k, pc.getX(i), pc.getY(i), pc.getZ(i)); }
+  return out;
+}
+
+/** An upside-down ice-cream cone: waffle cone point up, its scoop squashed on the ground beneath. Base at y=0, height ~1. */
+export function iceCreamConeGeometry(seed, scoopColor) {
+  const rng = mulberry32(seed);
+  const cone = new THREE.ConeGeometry(0.34, 1.0, 14, 6);
+  cone.translate(0, 0.5 + 0.12, 0);
+  const waffle = colorFaces(cone, (x, y, z) => {
+    const u = Math.atan2(z, x) * 5, v = y * 9;
+    const line = Math.abs(((u + v) % 1.2) - 0.6) < 0.1 || Math.abs(((u - v) % 1.2) - 0.6) < 0.1;
+    return line ? PALETTE.coneDark : PALETTE.cone;
+  });
+  const scoop = new THREE.SphereGeometry(0.42, 14, 9);
+  scoop.scale(1.15, 0.5, 1.15);
+  jitter(scoop, rng, 0.025, 1);
+  scoop.translate(0, 0.14, 0);
+  const scoopC = colorFaces(scoop, (x, y) => new THREE.Color(scoopColor).offsetHSL(0, 0, (y - 0.1) * 0.5).getHex());
+  const drip = new THREE.SphereGeometry(0.1, 8, 6);
+  drip.scale(1, 0.5, 1);
+  drip.translate(0.5, 0.04, 0.2);
+  const dripC = colorFaces(drip, () => scoopColor);
+  return mergeKeepingColors([waffle, scoopC, dripC]);
+}
+
+/**
+ * A big citrus slice: rind, white pith, and pulp in eight wedges with pale
+ * membranes between them. Radius 1, thickness 0.12, lying flat (y up).
+ */
+export function citrusSliceGeometry(seed, { rind, pulp }) {
+  const rng = mulberry32(seed);
+  const disc = new THREE.CylinderGeometry(1, 1, 0.12, 48, 1);
+  const wedges = 8, phase = rng() * Math.PI * 2;
+  const pale = new THREE.Color(pulp).lerp(new THREE.Color(0xffffff), 0.75).getHex();
+  const pith = 0xfff9ec;
+  const g = colorFaces(disc, (x, y, z) => {
+    const r = Math.hypot(x, z);
+    if (r > 0.985 || Math.abs(y) < 0.055) return rind;                  // the side faces
+    if (r > 0.9) return rind;
+    if (r > 0.82) return pith;
+    const a = ((Math.atan2(z, x) + phase) % (Math.PI * 2 / wedges) + Math.PI * 2 / wedges) % (Math.PI * 2 / wedges);
+    const membrane = a < 0.055 || a > Math.PI * 2 / wedges - 0.055 || r < 0.07;
+    if (membrane) return pale;
+    // slightly darker toward the rind, like the juice vesicles
+    return new THREE.Color(pulp).offsetHSL(0, 0, -(r - 0.4) * 0.12).getHex();
+  });
+  return g;
+}
+
+/** A soft cloud puff for the cloud sea: a cluster of flattened blobs, warm white on top and peach below. Width ~1. */
 export function cloudPuffGeometry(seed) {
   const rng = mulberry32(seed);
   const parts = [];
-  const n = 4 + Math.floor(rng() * 4);
+  // a wide base of blobs with a taller heap piled on top: cumulus, not a snowdrift
+  const n = 7 + Math.floor(rng() * 5);
   for (let i = 0; i < n; i++) {
-    const r = 0.22 + rng() * 0.2;
-    const blob = new THREE.IcosahedronGeometry(r, 1);
-    jitter(blob, rng, r * 0.25, 0.55);
-    blob.translate((rng() - 0.5) * 0.8, r * 0.3 + rng() * 0.1, (rng() - 0.5) * 0.5);
+    const top = i >= n - 3;
+    const r = (top ? 0.26 : 0.2) + rng() * 0.22;
+    const blob = new THREE.IcosahedronGeometry(r, 2);
+    jitter(blob, rng, r * 0.16, top ? 1.05 : 0.8);
+    const spread = top ? 0.3 : 0.95;
+    blob.translate((rng() - 0.5) * spread, (top ? 0.3 : 0.1) + r * 0.6 + rng() * 0.12, (rng() - 0.5) * spread * 0.7);
     parts.push({ geo: blob, color: PALETTE.cloud });
   }
   const geo = mergeColored(parts);
   const p = geo.attributes.position, c = geo.attributes.color, shade = new THREE.Color(PALETTE.cloudShade), white = new THREE.Color(PALETTE.cloud);
   for (let i = 0; i < p.count; i++) {
-    const t = THREE.MathUtils.clamp((p.getY(i) + 0.05) / 0.5, 0, 1);
-    const k = shade.clone().lerp(white, t * t);
+    const t = THREE.MathUtils.clamp((p.getY(i) + 0.02) / 0.85, 0, 1);
+    const k = shade.clone().lerp(white, Math.pow(t, 1.4));
     c.setXYZ(i, k.r, k.g, k.b);
   }
   return geo;
