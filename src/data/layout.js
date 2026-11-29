@@ -31,19 +31,48 @@ export const NODE_POSITIONS = {
   r5p:      { x: 106, z: -14 },
   x5p:      { x: 68,  z: -8 },
 
-  // Mitochondrial Gateway (south-east)
-  acetylcoa: { x: 50, z: 150 },
-  oaa:       { x: 26, z: 162 },
-  citrate:   { x: 48, z: 176 }
+  // Mitochondrial Gateway (south-east), just inside the wall
+  acetylcoa: { x: 52, z: 138 },
+
+  // TCA Kingdom: the cycle is a ring of eight plazas, clockwise from the castle,
+  // around a centre at (66, 200) with radius 40
+  citrate:     { x: 80,  z: 162 },
+  isocitrate:  { x: 104, z: 186 },
+  akg:         { x: 102, z: 217 },
+  succinylcoa: { x: 80,  z: 238 },
+  succinate:   { x: 49,  z: 236 },
+  fumarate:    { x: 28,  z: 214 },
+  malate:      { x: 28,  z: 186 },
+  oaa:         { x: 49,  z: 164 },
+
+  // roads in and out of the kingdom
+  glutamate:        { x: 140, z: 232 },
+  aspartate:        { x: 14,  z: 180 },
+  methylmalonylcoa: { x: 100, z: 258 },
+  propionylcoa:     { x: 136, z: 258 }
 };
 
 // Compartment boundaries drawn as walls. Roads that cross a wall get a gate.
 export const COMPARTMENTS = [
-  { id: 'mito', name: 'Mitochondrion', center: { x: 42, z: 160 }, radius: 32, color: 0xa2543a }
+  { id: 'mito', name: 'Mitochondrion', center: { x: 66, z: 196 }, radius: 74, color: 0xa2543a }
 ];
 
 // A lake south-west of the valley; Lactate's cave and the Alanine ferry sit on its shore.
 export const LAKE = { x: -66, z: 160, r: 36 };
+
+// The TCA Kingdom is a sky island: inside this circle the land is solid; beyond
+// it, south-east of the valley, the ground falls away into a sea of cloud and the
+// roads from Pyruvate Junction become causeways. (Aerobic metabolism lives up in
+// the air; the kingdom is citrus country, the valley is candy country.)
+// r: the solid island (a little wider than the kingdom wall); the gateway plazas
+// outside the wall sit on islets joined by causeways. zone: everything within this
+// radius is styled as kingdom (citrus) rather than valley (candy).
+export const SKY_ISLAND = { x: 66, z: 196, r: 80, zone: 112 };
+
+/** 'kingdom' on and around the sky island, 'valley' everywhere else: picks flora and building style. */
+export function zoneAt(x, z) {
+  return Math.hypot(x - SKY_ISLAND.x, z - SKY_ISLAND.z) < SKY_ISLAND.zone ? 'kingdom' : 'valley';
+}
 
 // Ground tint patches per region (purely decorative).
 export const REGION_PATCHES = [
@@ -53,7 +82,8 @@ export const REGION_PATCHES = [
   { region: 'glycogen', center: { x: -60, z: -60 }, radius: 40 },
   { region: 'ppp', center: { x: 72, z: -26 }, radius: 48 },
   { region: 'shunt', center: { x: 34, z: 50 }, radius: 14 },
-  { region: 'frontier', center: { x: -34, z: 132 }, radius: 18 }
+  { region: 'frontier', center: { x: -34, z: 132 }, radius: 18 },
+  { region: 'tca', center: { x: 66, z: 200 }, radius: 62 }
 ];
 
 export const WORLD = {

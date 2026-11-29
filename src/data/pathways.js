@@ -14,6 +14,8 @@ export const REGIONS = {
     blurb: 'A red-cell side loop that makes 2,3-BPG, which lowers haemoglobin oxygen affinity.' },
   mito: { id: 'mito', name: 'Mitochondrial Gateway', color: 0xc8694a, uiColor: '#c8694a',
     blurb: 'Inside the double membrane. Pyruvate enters here on its way to the TCA Kingdom.' },
+  tca: { id: 'tca', name: 'TCA Kingdom', color: 0xb04a6a, uiColor: '#b04a6a',
+    blurb: 'The walled city of the citric acid cycle: eight reactions in a ring that burn acetyl-CoA to CO2 and load NADH, FADH2 and GTP for the power station.' },
   frontier: { id: 'frontier', name: 'Frontier', color: 0x8a94a6, uiColor: '#8a94a6',
     blurb: 'Roads that lead to worlds not built yet.' }
 };
@@ -94,14 +96,48 @@ export const METABOLITES = [
 
   // Mitochondrial gateway
   { id: 'acetylcoa', smiles: 'CC(=O)SCCNC(=O)CCNC(=O)C(O)C(C)(C)COP(=O)(O)OP(=O)(O)O', name: 'Acetyl-CoA', abbr: 'Ac-CoA', region: 'mito', compartment: 'mitochondrion',
-    landmark: 'furnace', gateway: 'TCA Kingdom',
-    blurb: 'Two carbons bound to coenzyme A. The common fuel of the TCA cycle, made from pyruvate, fatty acids and ketogenic amino acids.' },
-  { id: 'oaa', smiles: 'OC(=O)CC(=O)C(=O)O', name: 'Oxaloacetate', abbr: 'OAA', region: 'mito', compartment: 'mitochondrion',
+    landmark: 'furnace',
+    blurb: 'Two carbons bound to coenzyme A. The common fuel of the TCA cycle, made from pyruvate, fatty acids and ketogenic amino acids. The furnace feeds the kingdom\'s great wheel.' },
+  { id: 'oaa', smiles: 'OC(=O)CC(=O)C(=O)O', name: 'Oxaloacetate', abbr: 'OAA', region: 'tca', compartment: 'mitochondrion',
     landmark: 'bridge',
-    blurb: 'Made from pyruvate by biotin-dependent pyruvate carboxylase. Starts the TCA cycle with acetyl-CoA, or leaves (as malate or aspartate) to be turned into PEP for gluconeogenesis.' },
-  { id: 'citrate', smiles: 'OC(=O)CC(O)(CC(=O)O)C(=O)O', name: 'Citrate', abbr: 'Cit', region: 'mito', compartment: 'mitochondrion',
-    landmark: 'castle', gateway: 'TCA Kingdom',
-    blurb: 'Acetyl-CoA plus oxaloacetate. Gate to the TCA Kingdom (not yet built). Citrate also inhibits PFK-1 and carries acetyl units to the cytosol for fatty acid synthesis.' }
+    blurb: 'Where the wheel closes. Made from pyruvate by biotin-dependent pyruvate carboxylase, or from malate by malate dehydrogenase. Condenses with acetyl-CoA to start another turn, or leaves (as malate or aspartate) to become PEP for gluconeogenesis.' },
+
+  // TCA Kingdom: the citric acid cycle, clockwise from the castle
+  { id: 'citrate', smiles: 'OC(=O)CC(O)(CC(=O)O)C(=O)O', name: 'Citrate', abbr: 'Cit', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'castle',
+    blurb: 'Castle of the TCA Kingdom. Six carbons: acetyl-CoA plus oxaloacetate, joined by citrate synthase. Citrate also inhibits PFK-1, and when it leaves to the cytosol it carries acetyl units for fatty acid synthesis.' },
+  { id: 'isocitrate', smiles: 'OC(C(CC(=O)O)C(=O)O)C(=O)O', name: 'Isocitrate', abbr: 'Isocit', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'wheel',
+    blurb: 'Citrate rearranged by aconitase (via cis-aconitate) so that the hydroxyl sits on a carbon that can be oxidised. The great wheel turns here: the next step is the rate-limiting one.' },
+  { id: 'akg', smiles: 'OC(=O)CCC(=O)C(=O)O', name: 'Alpha-ketoglutarate', abbr: 'α-KG', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'station',
+    blurb: 'Five carbons, after the first CO2 has left. A major junction with amino acid metabolism: glutamate is one transamination away, so nitrogen enters and leaves the kingdom here.' },
+  { id: 'succinylcoa', smiles: 'OC(=O)CCC(=O)SCCNC(=O)CCNC(=O)C(O)C(C)(C)COP(=O)(O)OP(=O)(O)O', name: 'Succinyl-CoA', abbr: 'Succ-CoA', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'forge',
+    blurb: 'A high-energy thioester, four carbons left. The forge: succinyl-CoA plus glycine starts haem synthesis (ALA synthase, vitamin B6). Also the entry point for odd-chain fatty acids and several amino acids via methylmalonyl-CoA.' },
+  { id: 'succinate', smiles: 'OC(=O)CCC(=O)O', name: 'Succinate', abbr: 'Succ', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'turbine',
+    blurb: 'Symmetric four-carbon diacid. Its dehydrogenase is Complex II of the electron transport chain, bolted to the inner membrane: the power station of the kingdom.' },
+  { id: 'fumarate', smiles: 'OC(=O)C=CC(=O)O', name: 'Fumarate', abbr: 'Fum', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'well',
+    blurb: 'The trans double bond made by succinate dehydrogenase. Fumarase adds water across it. Fumarate also arrives from the urea cycle (argininosuccinate lyase) and from tyrosine and phenylalanine breakdown.' },
+  { id: 'malate', smiles: 'OC(=O)CC(O)C(=O)O', name: 'Malate', abbr: 'Mal', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'windmill',
+    blurb: 'Hydrated fumarate. Malate can leave the mitochondrion (malate-aspartate shuttle, gluconeogenesis) and is oxidised to oxaloacetate by malate dehydrogenase, a step pulled forward by citrate synthase.' },
+
+  // Anaplerotic and amino-acid roads into and out of the kingdom
+  { id: 'glutamate', smiles: 'NC(CCC(=O)O)C(=O)O', name: 'Glutamate', abbr: 'Glu', region: 'frontier', compartment: 'mitochondrion',
+    landmark: 'ferry', gateway: 'Amino Acid Islands',
+    blurb: 'Alpha-ketoglutarate with an amino group. The hub of nitrogen traffic: glutamate dehydrogenase and the transaminases move amino groups between glutamate and alpha-ketoglutarate.' },
+  { id: 'aspartate', smiles: 'NC(CC(=O)O)C(=O)O', name: 'Aspartate', abbr: 'Asp', region: 'frontier', compartment: 'mitochondrion',
+    landmark: 'harbor', gateway: 'Urea Cycle',
+    blurb: 'Oxaloacetate with an amino group (AST). Carries the second nitrogen into the urea cycle, and is one half of the malate-aspartate shuttle that moves NADH equivalents across the membrane.' },
+  { id: 'propionylcoa', smiles: 'CCC(=O)SCCNC(=O)CCNC(=O)C(O)C(C)(C)COP(=O)(O)OP(=O)(O)O', name: 'Propionyl-CoA', abbr: 'Prop-CoA', region: 'frontier', compartment: 'mitochondrion',
+    landmark: 'silo', gateway: 'Fatty Acid Factory',
+    blurb: 'Three carbons left over from odd-chain fatty acid oxidation, and from valine, isoleucine, methionine and threonine. Enters the kingdom as succinyl-CoA by way of two vitamin-dependent enzymes.' },
+  { id: 'methylmalonylcoa', smiles: 'CC(C(=O)O)C(=O)SCCNC(=O)CCNC(=O)C(O)C(C)(C)COP(=O)(O)OP(=O)(O)O', name: 'Methylmalonyl-CoA', abbr: 'MM-CoA', region: 'tca', compartment: 'mitochondrion',
+    landmark: 'warehouse',
+    blurb: 'Propionyl-CoA with a carboxyl added by biotin. Rearranged to succinyl-CoA by methylmalonyl-CoA mutase, one of the two vitamin B12-dependent enzymes in humans. It piles up as methylmalonic acid when B12 is short.' }
 ];
 
 // Each reaction is an edge from -> to. reversible: true means the enzyme runs in
@@ -219,15 +255,58 @@ export const REACTIONS = [
     notes: 'Irreversible. Pyruvate first crosses the inner membrane via the mitochondrial pyruvate carrier. Five cofactors: thiamine pyrophosphate, lipoic acid, CoA, FAD, NAD+ (the same set as alpha-ketoglutarate dehydrogenase).',
     regulation: 'Inhibited by acetyl-CoA, NADH and ATP; PDH kinase phosphorylates (inactivates) it; PDH phosphatase (Ca2+, insulin) activates it. Arsenic poisons lipoic acid.' },
   { id: 'cs', enzyme: 'Citrate synthase', from: 'acetylcoa', to: 'citrate', reversible: false, pathway: 'tca',
-    inputs: ['oxaloacetate', 'H2O'], outputs: ['CoA'],
-    notes: 'First step of the TCA cycle. Condenses acetyl-CoA with oxaloacetate.' },
+    inputs: ['oxaloacetate', 'H2O'], outputs: ['CoA'], step: 1,
+    notes: 'First step of the TCA cycle. Condenses the two carbons of acetyl-CoA with the four of oxaloacetate. Irreversible; the thioester hydrolysis drives it.',
+    regulation: 'Inhibited by ATP, NADH, succinyl-CoA and citrate itself. Rate depends mostly on oxaloacetate supply.' },
   { id: 'cs_oaa', enzyme: 'Citrate synthase', from: 'oaa', to: 'citrate', reversible: false, pathway: 'tca', twin: 'cs',
-    inputs: ['acetyl-CoA'], outputs: ['CoA'],
-    notes: 'Oxaloacetate side of the citrate synthase reaction.' }
+    inputs: ['acetyl-CoA'], outputs: ['CoA'], step: 1,
+    notes: 'Oxaloacetate side of the citrate synthase reaction: the wheel closes and starts again.' },
+
+  // ---- TCA Kingdom: the citric acid cycle ---------------------------------------
+  { id: 'aconitase', enzyme: 'Aconitase', from: 'citrate', to: 'isocitrate', reversible: true, pathway: 'tca', step: 2,
+    notes: 'Isomerisation via cis-aconitate (dehydration then rehydration). An iron-sulfur enzyme; its cytosolic form doubles as the iron-responsive-element binding protein.',
+    regulation: 'Poisoned by fluoroacetate (converted to fluorocitrate, a suicide inhibitor).' },
+  { id: 'icdh', enzyme: 'Isocitrate dehydrogenase', from: 'isocitrate', to: 'akg', reversible: false, pathway: 'tca',
+    inputs: ['NAD+'], outputs: ['NADH', 'CO2'], step: 3, rateLimiting: true,
+    notes: 'Irreversible, rate-limiting step of the cycle. Oxidative decarboxylation: the first NADH and the first CO2 of the turn.',
+    regulation: 'Activated by ADP and Ca2+; inhibited by ATP and NADH.' },
+  { id: 'akgdh', enzyme: 'Alpha-ketoglutarate dehydrogenase complex', from: 'akg', to: 'succinylcoa', reversible: false, pathway: 'tca',
+    inputs: ['NAD+', 'CoA', 'TPP', 'lipoic acid', 'FAD'], outputs: ['NADH', 'CO2'], step: 4,
+    notes: 'Irreversible. Same five cofactors and the same architecture as pyruvate dehydrogenase. Second NADH, second CO2: the two acetyl carbons are now paid out (though not these particular atoms).',
+    regulation: 'Inhibited by succinyl-CoA, NADH and ATP; activated by Ca2+. Arsenite binds its lipoic acid.' },
+  { id: 'scs', enzyme: 'Succinyl-CoA synthetase', from: 'succinylcoa', to: 'succinate', reversible: true, pathway: 'tca',
+    inputs: ['GDP', 'Pi'], outputs: ['GTP', 'CoA'], step: 5,
+    notes: 'Substrate-level phosphorylation: the thioester energy makes GTP (converted to ATP by nucleoside diphosphate kinase). The only direct high-energy phosphate made in the cycle.' },
+  { id: 'sdh', enzyme: 'Succinate dehydrogenase (Complex II)', from: 'succinate', to: 'fumarate', reversible: true, pathway: 'tca',
+    inputs: ['FAD'], outputs: ['FADH2'], step: 6,
+    notes: 'The only cycle enzyme bound to the inner membrane; it is Complex II of the electron transport chain and passes electrons from FADH2 to coenzyme Q.',
+    regulation: 'Inhibited competitively by malonate. Loss-of-function mutations cause hereditary paraganglioma and phaeochromocytoma.' },
+  { id: 'fumarase', enzyme: 'Fumarase', from: 'fumarate', to: 'malate', reversible: true, pathway: 'tca',
+    inputs: ['H2O'], step: 7,
+    notes: 'Stereospecific hydration of the trans double bond to L-malate.' },
+  { id: 'mdh', enzyme: 'Malate dehydrogenase', from: 'malate', to: 'oaa', reversible: true, pathway: 'tca',
+    inputs: ['NAD+'], outputs: ['NADH'], step: 8,
+    notes: 'Third NADH of the turn. The equilibrium favours malate; citrate synthase pulls it forward by removing oxaloacetate.' },
+
+  // ---- Nitrogen and anaplerotic traffic ----------------------------------------------
+  { id: 'gdh', enzyme: 'Glutamate dehydrogenase / transaminases', from: 'akg', to: 'glutamate', reversible: true, pathway: 'amino',
+    inputs: ['NH4+ or an amino acid', 'NAD(P)H'], outputs: ['NAD(P)+'],
+    notes: 'Alpha-ketoglutarate accepts an amino group to become glutamate (and gives it back). Glutamate dehydrogenase can run either way and is the main road by which ammonia enters or leaves carbon metabolism.',
+    regulation: 'Glutamate dehydrogenase is activated by ADP, inhibited by GTP (fed, energy-rich). Hyperinsulinism-hyperammonaemia syndrome is a gain-of-function.' },
+  { id: 'ast', enzyme: 'Aspartate aminotransferase (AST)', from: 'oaa', to: 'aspartate', reversible: true, pathway: 'amino',
+    inputs: ['glutamate', 'PLP (vitamin B6)'], outputs: ['alpha-ketoglutarate'],
+    notes: 'Transamination: oxaloacetate takes the amino group of glutamate. Aspartate carries nitrogen into the urea cycle and NADH equivalents across the membrane in the malate-aspartate shuttle.' },
+  { id: 'pcc', enzyme: 'Propionyl-CoA carboxylase', from: 'propionylcoa', to: 'methylmalonylcoa', reversible: false, pathway: 'anaplerosis',
+    inputs: ['ATP', 'CO2', 'biotin'], outputs: ['ADP', 'Pi'],
+    notes: 'Biotin-dependent carboxylation (like pyruvate carboxylase and acetyl-CoA carboxylase). The product is first D-methylmalonyl-CoA, then epimerised to the L form.' },
+  { id: 'mcm', enzyme: 'Methylmalonyl-CoA mutase', from: 'methylmalonylcoa', to: 'succinylcoa', reversible: false, pathway: 'anaplerosis',
+    inputs: ['adenosylcobalamin (vitamin B12)'],
+    notes: 'Carbon-skeleton rearrangement needing adenosylcobalamin. One of only two B12 enzymes in humans (the other is methionine synthase). Blocked in B12 deficiency and in methylmalonic acidaemia.',
+    regulation: 'Nothing allosteric to speak of: supply of B12 is what limits it clinically.' }
 ];
 
 export const PATHWAY_LABELS = {
   glycolysis: 'Glycolysis', gluconeogenesis: 'Gluconeogenesis bypass', glycogen: 'Glycogen metabolism',
   ppp: 'Pentose phosphate pathway', shunt: 'Rapoport-Luebering shunt', anaerobic: 'Anaerobic glycolysis',
-  amino: 'Amino acid metabolism', oxidative: 'Aerobic oxidation', tca: 'TCA cycle'
+  amino: 'Amino acid metabolism', oxidative: 'Aerobic oxidation', tca: 'TCA cycle', anaplerosis: 'Anaplerotic entry'
 };

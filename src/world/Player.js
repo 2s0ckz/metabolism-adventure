@@ -12,7 +12,7 @@ export class Player {
     this.group.position.set(spawn.x, terrain.heightAt(spawn.x, spawn.z), spawn.z);
     this.heading = 0;        // yaw the character faces (0 = +z, south)
     this.speed = 0;
-    this.bounds = 230;
+    this.bounds = 272;       // the kingdom's south-east islets reach z ≈ 265
     this.character = new Character();
     this.group.add(this.character.group);
 

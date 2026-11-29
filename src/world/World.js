@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { METABOLITES, REACTIONS, REGIONS, PATHWAY_LABELS } from '../data/pathways.js';
-import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES, WORLD, LAKE } from '../data/layout.js';
+import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES, WORLD, LAKE, SKY_ISLAND, zoneAt } from '../data/layout.js';
 import { nodeById, reactionsBetween } from '../graph.js';
 import { makeLabel } from './labels.js';
 import { buildLandmark, buildGate, structureMaterials } from './landmarks.js';
+import { citrusMaterials } from './materials.js';
+import { candyCaneGeometry, InstancedField, vegetationMaterial } from './stylized.js';
 import { Terrain, distToSegment } from './terrain.js';
 import { buildLake } from './water.js';
 import { buildVegetation } from './vegetation.js';
@@ -12,31 +14,27 @@ import { loadPBR } from './assets.js';
 // subtle road tints per pathway, multiplied with the scanned gravel
 const PATHWAY_COLORS = {
   glycolysis: 0xf4f0e8, gluconeogenesis: 0xc4d6e8, glycogen: 0xecd4a8, ppp: 0xd8c8ee,
-  shunt: 0xeac2c2, anaerobic: 0xd0d6de, amino: 0xd0d6de, oxidative: 0xeac6ac, tca: 0xeac6ac
+  shunt: 0xeac2c2, anaerobic: 0xd0d6de, amino: 0xd0d6de, oxidative: 0xeac6ac, tca: 0xe8c0c8, anaplerosis: 0xd8c8a8
 };
 const HIGHLIGHT = 0xffcc4d;
 const NEXT = 0x5ee0c1;
 
 /**
  * Plazas you can walk into but never out of once one-way roads are enforced:
- * every plaza not in the main loop (reachable from glucose and able to return
- * to it along walkable road directions). In Glycolysis Valley that is the
- * mitochondrial stub: acetyl-CoA and citrate.
+ * every plaza from which no walkable sequence of roads leads back to glucose.
+ * (With the TCA Kingdom built there are none; the set is kept data-driven so a
+ * future stub world gets its "walk back" exit automatically.)
  */
 function findTrapNodes() {
-  const out = new Map(), back = new Map();
-  const add = (m, a, b) => { if (!m.has(a)) m.set(a, []); m.get(a).push(b); };
+  const back = new Map();
+  const add = (a, b) => { if (!back.has(a)) back.set(a, []); back.get(a).push(b); };
   for (const r of REACTIONS) {
-    add(out, r.from, r.to); add(back, r.to, r.from);
-    if (r.reversible) { add(out, r.to, r.from); add(back, r.from, r.to); }
+    add(r.to, r.from);
+    if (r.reversible) add(r.from, r.to);
   }
-  const reach = (m, start) => {
-    const seen = new Set([start]), stack = [start];
-    while (stack.length) for (const n of m.get(stack.pop()) || []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
-    return seen;
-  };
-  const fwd = reach(out, 'glucose'), rev = reach(back, 'glucose');
-  return new Set(METABOLITES.map((m) => m.id).filter((id) => !(fwd.has(id) && rev.has(id))));
+  const seen = new Set(['glucose']), stack = ['glucose'];
+  while (stack.length) for (const n of back.get(stack.pop()) || []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+  return new Set(METABOLITES.map((m) => m.id).filter((id) => !seen.has(id)));
 }
 
 export class World {
@@ -72,8 +70,30 @@ export class World {
     for (const { group, landmark } of this.obstacleSources) {
       for (const o of landmark.userData.obstacles || []) this.obstacles.push({ x: group.position.x + o.x, z: group.position.z + o.z, r: o.r });
     }
-    this.vegetation = await buildVegetation(this.scene, this.renderer, this.terrain, (x, z, margin) => this.isClear(x, z, margin), { sunDirection: this.sunDirection });
+    this.vegetation = await buildVegetation(this.scene, this.renderer, this.terrain, (x, z, margin) => this.isClear(x, z, margin), { sunDirection: this.sunDirection, zoneAt });
+    this.buildCandyCanes();
     return this;
+  }
+
+  /** Candy country: striped candy-cane posts line the valley roads at the plaza approaches. */
+  buildCandyCanes() {
+    const field = new InstancedField(candyCaneGeometry(900), 400, vegetationMaterial);
+    for (const e of this.edges.values()) {
+      const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
+      if (zoneAt(a.x, a.z) !== 'valley' || zoneAt(b.x, b.z) !== 'valley') continue;
+      const right = new THREE.Vector3(-e.dir.z, 0, e.dir.x);
+      const usable = e.len - WORLD.plazaRadius * 2.6;
+      const count = Math.max(1, Math.floor(usable / 11));
+      for (let i = 0; i < count; i++) {
+        const t = WORLD.plazaRadius * 1.3 + (i + 0.5) * (usable / count);
+        for (const side of [-1, 1]) {
+          const p = a.clone().add(e.dir.clone().multiplyScalar(t)).add(right.clone().multiplyScalar(side * (e.width / 2 + 1.1)));
+          if (!this.isClear(p.x, p.z, -1.4)) continue;      // skip the building and gate footprints
+          field.add(p.x, this.heightAt(p.x, p.z), p.z, 2.1 + ((i * 7 + side) % 3) * 0.2, side > 0 ? Math.PI : 0);
+        }
+      }
+    }
+    this.scene.add(field.finalize());
   }
 
   // ---------------------------------------------------------------- terrain
@@ -87,13 +107,14 @@ export class World {
         nodes.push({ x: c.center.x + Math.cos(a) * c.radius, z: c.center.z + Math.sin(a) * c.radius });
       }
     }
-    this.terrain = new Terrain({ size: WORLD.size, network: { nodes, segments }, lake: LAKE });
+    this.terrain = new Terrain({ size: WORLD.size, network: { nodes, segments }, lake: LAKE, island: SKY_ISLAND });
     this.scene.add(this.terrain.mesh);
   }
 
   heightAt(x, z) { return this.terrain.heightAt(x, z); }
 
   isClear(x, z, margin = 2) {
+    if (this.terrain.chasmAt(x, z) > 0.3) return false;      // nothing grows in the cloud sea
     for (const n of this.nodes.values()) if (Math.hypot(n.pos.x - x, n.pos.z - z) < WORLD.plazaRadius + 1.5 + margin) return false;
     for (const e of this.edges.values()) {
       const a = e.a.clone().add(e.offset), b = e.b.clone().add(e.offset);
@@ -259,6 +280,8 @@ export class World {
     for (const m of METABOLITES) {
       const pos = this.nodePos(m.id);
       const region = REGIONS[m.region];
+      const theme = zoneAt(pos.x, pos.z) === 'kingdom' ? 'citrus' : 'candy';
+      const M = theme === 'citrus' ? citrusMaterials() : this.M;
       const group = new THREE.Group();
       group.position.copy(pos);
       group.position.y = Math.min(0, this.heightAt(pos.x, pos.z));
@@ -287,7 +310,7 @@ export class World {
       const dirs = this.clearDirections(m.id, pos);
       const gateDir = m.gateway ? dirs.find((d) => d.ok(6.6, 3.2)) || dirs[0] : null;
       const away = dirs.find((d) => d.ok(10.5, 4.2) && (!gateDir || d.v.dot(gateDir.v) < 0.3)) || null;
-      const landmark = buildLandmark(m.landmark, region.color, { smiles: m.smiles, seed: m.id.length * 7 + m.name.length, away: away ? { x: away.v.x, z: away.v.z } : null });
+      const landmark = buildLandmark(m.landmark, region.color, { smiles: m.smiles, seed: m.id.length * 7 + m.name.length, away: away ? { x: away.v.x, z: away.v.z } : null, theme });
       landmark.position.y = 0.4;
       group.add(landmark);
       this.animated.push(landmark);
@@ -364,7 +387,7 @@ export class World {
 
   // ---------------------------------------------------------------- walls
   buildCompartments() {
-    const M = this.M;
+    const M = citrusMaterials();      // the kingdom wall: white stone with tangerine caps
     for (const c of COMPARTMENTS) {
       const centre = new THREE.Vector3(c.center.x, 0, c.center.z);
       const gates = [];
@@ -374,12 +397,12 @@ export class World {
       const n = Math.round(c.radius * 2.2);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
-        for (const [rad, mat, h, w] of [[c.radius, M.brickRed, 3.4, 1.1], [c.radius - 2.4, M.stone, 2.2, 0.8]]) {
+        for (const [rad, mat, h, w] of [[c.radius, M.brickWhite, 3.4, 1.1], [c.radius, M.slate, 0.5, 1.3], [c.radius - 2.4, M.stone, 2.2, 0.8]]) {
           const p = new THREE.Vector3(centre.x + Math.cos(a) * rad, 0, centre.z + Math.sin(a) * rad);
           if (gates.some((g) => g.distanceTo(p) < 4.8)) continue;
           const seg = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, w), mat);
           seg.position.copy(p);
-          seg.position.y = h / 2;
+          seg.position.y = mat === M.slate ? 3.4 + h / 2 : h / 2;
           seg.rotation.y = -a + Math.PI / 2;
           seg.castShadow = true;
           seg.receiveShadow = true;
@@ -392,21 +415,25 @@ export class World {
         arch.position.copy(g);
         arch.rotation.y = Math.atan2(dirOut.x, dirOut.z);
         for (const x of [-3.4, 3.4]) {
-          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), M.brickRed);
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.4, 1.1), M.brickWhite);
           pillar.position.set(x, 3.2, 0);
           pillar.castShadow = true;
           arch.add(pillar);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.1, 4), M.slate);
+          cap.position.set(x, 7.6, 0);
+          cap.rotation.y = Math.PI / 4;
+          arch.add(cap);
         }
         const top = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.9, 1.3), M.brickRed);
         top.position.y = 6.6;
         top.castShadow = true;
         arch.add(top);
-        const lbl = makeLabel('Mitochondrial membrane', { fontSize: 30, scale: 0.008, sub: 'pyruvate carrier · double membrane', bg: 'rgba(90,40,30,0.9)', border: '#f0b58c' });
+        const lbl = makeLabel('Mitochondrial membrane', { fontSize: 30, scale: 0.008, sub: 'carrier proteins · double membrane', bg: 'rgba(120,70,30,0.9)', border: '#f4cf4e' });
         lbl.position.y = 8.6;
         arch.add(lbl);
         this.scene.add(arch);
       }
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(c.radius - 0.5, 64), new THREE.MeshStandardMaterial({ color: 0xa5614a, transparent: true, opacity: 0.22, depthWrite: false, roughness: 1 }));
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(c.radius - 0.5, 64), new THREE.MeshStandardMaterial({ color: 0xf4c86a, transparent: true, opacity: 0.16, depthWrite: false, roughness: 1 }));
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(centre.x, 0.03, centre.z);
       this.scene.add(floor);

@@ -21,7 +21,13 @@ export const PALETTE = {
   plaster: 0xf1e8d6, plasterWarm: 0xf3dcc0, terracotta: 0xd3906e, brick: 0xc98a72,
   roofSlate: 0x7d8fa8, roofTile: 0xd98d6a, wood: 0xa07a56, woodDark: 0x7e5f44,
   stone: 0xcfc8bb, stoneDark: 0xa8a197, cobble: 0xd7d0c2, iron: 0x5a5f6b, metal: 0xaab0bb,
-  water: 0x7fc4d6, glass: 0xd6ecf5
+  water: 0x7fc4d6, glass: 0xd6ecf5,
+  // candy country (Glycolysis Valley)
+  candy: [0xf6a3c6, 0xa9dff0, 0xfbe28a, 0xb8e8b0, 0xd9b8f2, 0xffb787],   // strawberry, blueberry, lemon drop, mint, grape, orange cream
+  candyWhite: 0xfdf8f2, candyRed: 0xe85c6e, cottonPink: 0xf7bfdc, cottonBlue: 0xbfdcf4, cottonStick: 0xf3ecd8,
+  // citrus country (TCA Kingdom)
+  citrusLeaf: [0x6fae6a, 0x7fbc72, 0x5f9e62], orange: 0xf49a3c, lemon: 0xf5d64a, lime: 0xb8d34a,
+  cloud: 0xfdfdff, cloudShade: 0xc2cde4
 };
 
 const matCache = new Map();
@@ -86,18 +92,18 @@ function shadeByHeight(geo, minY, maxY, amount = 0.35) {
  * A stylised tree: bent tapered trunk, canopy of 4-7 jittered blobs.
  * kind: 'round' | 'tall' | 'conifer'. Returns geometry with vertex colours, base at y=0, height ~1.
  */
-export function treeGeometry(kind, seed, leafColor, accent = null) {
+export function treeGeometry(kind, seed, leafColor, accent = null, { fruit = null, trunkColor = PALETTE.trunk, straight = false } = {}) {
   const rng = mulberry32(seed);
   const parts = [];
   const trunkH = kind === 'tall' ? 0.42 : kind === 'conifer' ? 0.22 : 0.32;
-  const trunk = new THREE.CylinderGeometry(0.035, 0.07, trunkH, 7, 3);
+  const trunk = new THREE.CylinderGeometry(straight ? 0.03 : 0.035, straight ? 0.035 : 0.07, trunkH, 7, 3);
   trunk.translate(0, trunkH / 2, 0);
-  {
+  if (!straight) {
     const p = trunk.attributes.position;
     for (let i = 0; i < p.count; i++) { const t = p.getY(i) / trunkH; p.setX(i, p.getX(i) + t * t * 0.05); }
     trunk.computeVertexNormals();
   }
-  parts.push({ geo: trunk, color: PALETTE.trunk });
+  parts.push({ geo: trunk, color: trunkColor });
   if (kind === 'conifer') {
     const tiers = 4;
     for (let i = 0; i < tiers; i++) {
@@ -119,6 +125,19 @@ export function treeGeometry(kind, seed, leafColor, accent = null) {
       blob.translate(Math.cos(a) * d, y, Math.sin(a) * d);
       const c = accent && i === blobs - 1 ? accent : leafColor;
       parts.push({ geo: blob, color: new THREE.Color(c).offsetHSL((rng() - 0.5) * 0.02, 0, (rng() - 0.5) * 0.06).getHex() });
+      // citrus: a few fruit hanging on the outside of each blob
+      if (fruit) {
+        const nf = 2 + Math.floor(rng() * 3);
+        for (let f = 0; f < nf; f++) {
+          const u = rng() * Math.PI * 2, v = (rng() - 0.3) * 1.6;
+          const fx = Math.cos(a) * d + Math.cos(u) * Math.cos(v) * r * 0.95;
+          const fy = y + Math.sin(v) * r * 0.8;
+          const fz = Math.sin(a) * d + Math.sin(u) * Math.cos(v) * r * 0.95;
+          const ball = new THREE.IcosahedronGeometry(0.032 + rng() * 0.012, 0);
+          ball.translate(fx, fy, fz);
+          parts.push({ geo: ball, color: fruit });
+        }
+      }
     }
   }
   const geo = mergeColored(parts);
@@ -153,6 +172,107 @@ export function shrubGeometry(seed, color) {
   }
   const geo = mergeColored(parts);
   shadeByHeight(geo, 0, 0.8, 0.35);
+  return geo;
+}
+
+/** Colour every face of a non-indexed geometry by a function of its centroid. */
+function colorFaces(geo, fn) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.attributes.position, n = p.count;
+  const col = new Float32Array(n * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i += 3) {
+    const cx = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3;
+    const cy = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
+    const cz = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    c.set(fn(cx, cy, cz));
+    for (let k = 0; k < 3; k++) { col[(i + k) * 3] = c.r; col[(i + k) * 3 + 1] = c.g; col[(i + k) * 3 + 2] = c.b; }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/** A lollipop tree: a straight white stick and a big glossy spiral-striped ball. Height ~1. */
+export function lollipopGeometry(seed, color, stripe = PALETTE.candyWhite) {
+  const rng = mulberry32(seed);
+  const stickH = 0.55, r = 0.2 + rng() * 0.05;
+  const stick = new THREE.CylinderGeometry(0.016, 0.02, stickH, 7);
+  stick.translate(0, stickH / 2, 0);
+  const head = new THREE.IcosahedronGeometry(r, 2);
+  head.translate(0, stickH + r * 0.9, 0);
+  const twist = 7 + rng() * 3, phase = rng() * Math.PI * 2;
+  const headC = colorFaces(head, (x, y, z) => {
+    const ang = Math.atan2(z, x);
+    const band = (ang + (y - stickH) * twist + phase) % (Math.PI * 2 / 3);
+    return band < Math.PI * 2 / 3 * 0.42 ? stripe : color;
+  });
+  const geo = mergeColored([{ geo: stick, color: PALETTE.candyWhite }]);
+  const out = mergeColored([{ geo: stick, color: PALETTE.candyWhite }, { geo: headC, color: 0xffffff }]);
+  // keep the per-face stripe colours on the head
+  const col = out.attributes.color, hc = headC.attributes.color, off = geo.attributes.position.count;
+  for (let i = 0; i < hc.count; i++) col.setXYZ(off + i, hc.getX(i), hc.getY(i), hc.getZ(i));
+  out.computeBoundingBox();
+  const h = out.boundingBox.max.y;
+  out.scale(1 / h, 1 / h, 1 / h);
+  return out;
+}
+
+/** A gumdrop: a squat sugared dome. Base at y=0, height ~0.8. */
+export function gumdropGeometry(seed, color) {
+  const rng = mulberry32(seed);
+  const g = new THREE.SphereGeometry(0.5, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  g.scale(1, 0.95, 1);
+  jitter(g, rng, 0.03, 1);
+  const base = new THREE.CylinderGeometry(0.42, 0.46, 0.08, 12);
+  base.translate(0, 0.04, 0);
+  const geo = mergeColored([{ geo: g, color }, { geo: base, color }]);
+  // sugar crystals: lighter toward the top
+  const p = geo.attributes.position, c = geo.attributes.color;
+  for (let i = 0; i < p.count; i++) {
+    const t = THREE.MathUtils.clamp(p.getY(i) / 0.5, 0, 1);
+    const k = 0.78 + t * 0.32;
+    c.setXYZ(i, Math.min(1, c.getX(i) * k + t * 0.12), Math.min(1, c.getY(i) * k + t * 0.12), Math.min(1, c.getZ(i) * k + t * 0.12));
+  }
+  return geo;
+}
+
+/** A candy-cane post: red and white stripes, hooked at the top. Base at y=0, height ~1. */
+export function candyCaneGeometry(seed, color = PALETTE.candyRed) {
+  const rng = mulberry32(seed);
+  const stem = new THREE.CylinderGeometry(0.045, 0.05, 0.78, 10, 12);
+  stem.translate(0, 0.39, 0);
+  const hook = new THREE.TorusGeometry(0.13, 0.045, 8, 18, Math.PI);
+  hook.translate(0.13, 0.78, 0);
+  const phase = rng() * 2;
+  const paint = (x, y, z) => ((y * 9 + Math.atan2(z, x) * 0.6 + phase) % 1.2) < 0.55 ? color : PALETTE.candyWhite;
+  const stemC = colorFaces(stem, paint);
+  const hookC = colorFaces(hook, (x, y, z) => paint(x, y + x * 2.2, z));
+  const out = mergeColored([{ geo: stemC, color: 0xffffff }, { geo: hookC, color: 0xffffff }]);
+  const col = out.attributes.color;
+  let k = 0;
+  for (const part of [stemC, hookC]) { const pc = part.attributes.color; for (let i = 0; i < pc.count; i++, k++) col.setXYZ(k, pc.getX(i), pc.getY(i), pc.getZ(i)); }
+  return out;
+}
+
+/** A soft cloud puff for the cloud sea: a cluster of flattened blobs, white on top and faintly blue below. Width ~1. */
+export function cloudPuffGeometry(seed) {
+  const rng = mulberry32(seed);
+  const parts = [];
+  const n = 4 + Math.floor(rng() * 4);
+  for (let i = 0; i < n; i++) {
+    const r = 0.22 + rng() * 0.2;
+    const blob = new THREE.IcosahedronGeometry(r, 1);
+    jitter(blob, rng, r * 0.25, 0.55);
+    blob.translate((rng() - 0.5) * 0.8, r * 0.3 + rng() * 0.1, (rng() - 0.5) * 0.5);
+    parts.push({ geo: blob, color: PALETTE.cloud });
+  }
+  const geo = mergeColored(parts);
+  const p = geo.attributes.position, c = geo.attributes.color, shade = new THREE.Color(PALETTE.cloudShade), white = new THREE.Color(PALETTE.cloud);
+  for (let i = 0; i < p.count; i++) {
+    const t = THREE.MathUtils.clamp((p.getY(i) + 0.05) / 0.5, 0, 1);
+    const k = shade.clone().lerp(white, t * t);
+    c.setXYZ(i, k.r, k.g, k.b);
+  }
   return geo;
 }
 

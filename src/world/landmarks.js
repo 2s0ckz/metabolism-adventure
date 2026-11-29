@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { loadModel, placeModel } from './assets.js';
 import { buildMolecule } from './molecules.js';
 import { flattenMaterials } from './stylized.js';
-import { structureMaterials } from './materials.js';
+import { structureMaterials, citrusMaterials } from './materials.js';
+import { candyCaneGeometry, vegetationMaterial } from './stylized.js';
 export { structureMaterials };
 
 /**
@@ -38,7 +39,7 @@ const paint = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0
  * pointing away from the roads. Returns a Group; `userData.obstacles` lists
  * footprints {x,z,r} (relative to the plaza) for the vegetation to avoid.
  */
-export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } = {}) {
+export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null, theme = 'candy' } = {}) {
   const g = new THREE.Group();
   const anim = [];
   g.userData.animate = (t) => { for (const f of anim) f(t); };
@@ -48,7 +49,19 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } 
   const faceIn = away ? Math.atan2(-away.x, -away.z) : 0;   // yaw so the building faces the plaza
 
   (async () => {
-    const M = structureMaterials();
+    const M = theme === 'citrus' ? citrusMaterials() : structureMaterials();
+
+    // candy country: a pair of candy-cane posts flank every valley plaza
+    if (theme === 'candy') {
+      for (const a of [Math.PI * 0.15, Math.PI * 1.15]) {
+        const cane = new THREE.Mesh(candyCaneGeometry(seed + a * 10), vegetationMaterial);
+        cane.position.set(Math.cos(a) * 2.3, 0, Math.sin(a) * 2.3);
+        cane.scale.setScalar(2.2);
+        cane.rotation.y = -a + Math.PI / 2;
+        cane.castShadow = true;
+        g.add(cane);
+      }
+    }
 
     // ---- the statue -------------------------------------------------------------------
     const nAtoms = smiles ? (smiles.replace(/[^A-Z]/g, '').length) : 10;
@@ -106,6 +119,10 @@ export function buildLandmark(type, accentIn, { smiles, seed = 1, away = null } 
       case 'furnace': { prop(g, 'stone_fire_pit', { height: 0.5, x: -2.2, z: 1.4 }); prop(g, 'wooden_crate_01', { height: 0.5, x: 2.2, z: -1.0, rotationY: 0.9 }); break; }
       case 'bridge': { prop(g, 'wooden_lantern_01', { height: 0.55, x: 2.3, y: 0.9, z: 0 }); g.add(mesh(new THREE.BoxGeometry(0.16, 0.9, 0.16), M.planksDark, 2.3, 0.45, 0)); break; }
       case 'castle': { lampAt(Math.PI * 0.75); lampAt(Math.PI * 1.75); break; }
+      case 'wheel': { prop(g, 'wooden_bucket_01', { height: 0.45, x: 2.1, z: 1.2 }); prop(g, 'wooden_crate_01', { height: 0.5, x: -2.2, z: 0.6, rotationY: 0.4 }); break; }
+      case 'forge': { prop(g, 'barrel_stove', { height: 1.2, x: -2.2, z: 1.0, rotationY: 0.4 }); prop(g, 'wooden_crate_02', { height: 0.6, x: 2.2, z: 0.8, rotationY: 0.9 }); break; }
+      case 'turbine': { lampAt(Math.PI * 0.25, 2.2, 'street_lamp_02'); lampAt(Math.PI * 1.25, 2.2, 'street_lamp_02'); break; }
+      case 'well': { prop(g, 'wooden_bucket_01', { height: 0.45, x: 2.0, z: -1.0 }); benchAt(Math.PI * 0.5); break; }
       default: break;
     }
 
@@ -272,6 +289,91 @@ function buildStructure(type, M, anim) {
       prop(s, 'large_castle_door', { height: 2.5, z: 2.22 });
       prop(s, 'wooden_lantern_01', { height: 0.55, x: 1.6, y: 2.8, z: 2.25 });
       s.userData.radius = 6;
+      break;
+    }
+    case 'wheel': {
+      // the great wheel of the cycle: a wooden water wheel between two stone piers, turning slowly
+      for (const x of [-1.6, 1.6]) s.add(mesh(new THREE.BoxGeometry(0.9, 3.2, 1.6), M.stone, x, 1.6, 0));
+      s.add(mesh(new THREE.BoxGeometry(5.2, 0.6, 2.6), M.mossStone, 0, 0.3, 0));
+      const hub = new THREE.Group();
+      hub.position.set(0, 3.2, 0);
+      hub.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.8, 10), M.ironDark, 0, 0, 0));
+      hub.children[0].rotation.z = Math.PI / 2;
+      for (const x of [-0.9, 0.9]) {
+        const rim = mesh(new THREE.TorusGeometry(2.6, 0.14, 8, 36), M.planksDark, x, 0, 0);
+        rim.rotation.y = Math.PI / 2;
+        hub.add(rim);
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const spoke = mesh(new THREE.BoxGeometry(0.12, 2.5, 0.12), M.planks, 0, Math.cos(a) * 1.25, Math.sin(a) * 1.25);
+        spoke.rotation.x = -a;
+        hub.add(spoke);
+        const paddle = mesh(new THREE.BoxGeometry(1.9, 0.9, 0.08), M.planks, 0, Math.cos(a) * 2.5, Math.sin(a) * 2.5);
+        paddle.rotation.x = -a;
+        hub.add(paddle);
+      }
+      s.add(hub);
+      anim.push((t) => { hub.rotation.x = -t * 0.35; });
+      s.userData.radius = 5;
+      break;
+    }
+    case 'forge': {
+      // the smithy where haem is forged from succinyl-CoA: stone hearth, chimney, anvil, warm glow
+      s.add(mesh(new THREE.BoxGeometry(4.6, 3.0, 3.6), M.stone, 0, 1.5, 0));
+      const roof = mesh(new THREE.CylinderGeometry(2.4, 2.4, 5.2, 3, 1), M.roofTiles, 0, 3.9, 0);
+      roof.rotation.z = Math.PI / 2; roof.rotation.y = Math.PI / 2; roof.scale.set(1, 1, 0.5);
+      s.add(roof);
+      s.add(mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), M.brickRed, 1.5, 4.6, -1.0));
+      const hearth = new THREE.MeshStandardMaterial({ color: 0xff8a3a, emissive: 0xff6a10, emissiveIntensity: 2.2 });
+      s.add(mesh(new THREE.BoxGeometry(1.4, 1.1, 0.2), hearth, -0.6, 1.0, 1.85));
+      s.add(mesh(new THREE.BoxGeometry(1.7, 1.4, 0.1), M.ironDark, -0.6, 1.0, 1.78));
+      s.add(mesh(new THREE.BoxGeometry(1.0, 0.5, 0.5), M.ironDark, 1.6, 0.95, 2.6));
+      s.add(mesh(new THREE.BoxGeometry(0.5, 0.7, 0.5), M.planksDark, 1.6, 0.35, 2.6));
+      const glow = new THREE.PointLight(0xff8a3a, 10, 20, 2);
+      glow.position.set(-0.6, 1.3, 2.6);
+      s.add(glow);
+      anim.push((t) => { hearth.emissiveIntensity = 1.9 + Math.sin(t * 6) * 0.5 + Math.sin(t * 11) * 0.25; glow.intensity = 9 + Math.sin(t * 8) * 3; });
+      s.userData.radius = 5;
+      break;
+    }
+    case 'turbine': {
+      // Complex II power station: brick base, iron mast, spinning rings and a cold electric light
+      s.add(mesh(new THREE.BoxGeometry(4.2, 2.6, 4.2), M.brickRed, 0, 1.3, 0));
+      s.add(mesh(new THREE.BoxGeometry(4.6, 0.3, 4.6), M.slate, 0, 2.75, 0));
+      s.add(mesh(new THREE.CylinderGeometry(0.35, 0.5, 7.5, 8), M.ironDark, 0, 6.5, 0));
+      const rings = new THREE.Group();
+      rings.position.y = 8.4;
+      for (let i = 0; i < 3; i++) {
+        const r = mesh(new THREE.TorusGeometry(1.6 - i * 0.35, 0.08, 8, 32), M.metal, 0, i * 0.9, 0);
+        r.rotation.x = Math.PI / 2;
+        rings.add(r);
+      }
+      s.add(rings);
+      const bulb = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, emissive: 0x7ac8ff, emissiveIntensity: 2.5, roughness: 0.2 });
+      s.add(mesh(new THREE.SphereGeometry(0.55, 14, 10), bulb, 0, 10.6, 0));
+      const light = new THREE.PointLight(0x8fd0ff, 10, 30, 2);
+      light.position.set(0, 10.4, 0);
+      s.add(light);
+      for (const x of [-1.5, 1.5]) s.add(mesh(new THREE.BoxGeometry(0.5, 2.2, 0.5), M.ironDark, x, 3.9, -1.5));
+      anim.push((t) => { rings.rotation.y = t * 1.2; rings.children[1].rotation.z = t * 0.8; bulb.emissiveIntensity = 2.2 + Math.sin(t * 17) * 0.5 + Math.sin(t * 29) * 0.3; light.intensity = 9 + Math.sin(t * 21) * 3; });
+      s.userData.radius = 5;
+      break;
+    }
+    case 'well': {
+      // fumarase adds water: a stone well with a little tiled roof and a bucket on a rope
+      s.add(mesh(new THREE.CylinderGeometry(1.5, 1.6, 1.2, 18), M.mossStone, 0, 0.6, 0));
+      s.add(mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.2, 18), new THREE.MeshStandardMaterial({ color: 0x6fb6d6, roughness: 0.1, metalness: 0.2 }), 0, 1.1, 0));
+      for (const x of [-1.2, 1.2]) s.add(mesh(new THREE.BoxGeometry(0.22, 3.2, 0.22), M.planksDark, x, 2.4, 0));
+      s.add(mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.6, 8), M.planksDark, 0, 3.2, 0)).rotation.z = Math.PI / 2;
+      s.children[s.children.length - 1].rotation.z = Math.PI / 2;
+      const roof = mesh(new THREE.ConeGeometry(2.2, 1.4, 4), M.roofTiles, 0, 4.6, 0);
+      roof.rotation.y = Math.PI / 4;
+      s.add(roof);
+      const bucket = mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.4, 10), M.ironDark, 0, 2.2, 0);
+      s.add(bucket);
+      anim.push((t) => { bucket.position.y = 2.0 + Math.sin(t * 0.9) * 0.6; });
+      s.userData.radius = 4;
       break;
     }
     default: return null;

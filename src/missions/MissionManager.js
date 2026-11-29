@@ -423,7 +423,7 @@ export class MissionManager {
     const next = MISSIONS.find((x) => x.unlockAfter === m.id);
     await showDialog(`<h2>Mission complete</h2>
       <p>Questions: <b>${correct}/${qs.length}</b> correct. Route mastery: ${'★'.repeat(progress.mastery(m.id)) || '☆'}</p>
-      ${next ? `<p>Unlocked: <b>${next.title}</b>. ${next.description}</p>` : '<p>You have finished every mission in Glycolysis Valley.</p>'}
+      ${next ? `<p>Unlocked: <b>${next.title}</b>. ${next.description}</p>` : '<p>You have finished every mission in Glycolysis Valley and the TCA Kingdom.</p>'}
       <p class="muted small">Routes come back on the Mission Board for spaced review. Walk them again without guidance to build the map in your head.</p>`,
       [{ label: next ? 'Open mission board' : 'Explore freely', value: !!next }]).then((open) => { this.cleanup(); this.updateHud(); if (open) this.openBoard(); });
   }

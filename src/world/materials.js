@@ -5,6 +5,34 @@ import { PALETTE, flat } from './stylized.js';
  * Flat pastel materials for every structure: no photo textures anywhere, so
  * the buildings, plazas, roads and walls share the stylised look of the land.
  */
+/**
+ * The TCA Kingdom's citrus palette: white and cream walls, orange plaster,
+ * lemon and tangerine roofs, lime-washed stone. Same material slots as the
+ * valley set so every building type can be built in either style.
+ */
+let citrus = null;
+export function citrusMaterials() {
+  if (citrus) return citrus;
+  const base = structureMaterials();
+  citrus = {
+    ...base,
+    plaster: flat(0xfff5df, { discard: 0.9 }),
+    plasterWarm: flat(0xffe3b8, { discard: 0.9 }),
+    brickRed: flat(0xf2a85c, { discard: 0.9 }),      // orange plaster
+    brickWhite: flat(0xfff8ea, { discard: 0.9 }),
+    terracotta: flat(0xf0b070, { discard: 0.9 }),
+    stone: flat(0xf3ecd8, { discard: 0.9 }),
+    mossStone: flat(0xd6e09a, { discard: 0.9 }),
+    roofTiles: flat(0xf4cf4e, { discard: 0.9 }),    // lemon
+    slate: flat(0xee9a48, { discard: 0.9 }),         // tangerine
+    planks: flat(0xd9b27a, { discard: 0.9 }),
+    planksDark: flat(0xb98f5c, { discard: 0.9 }),
+    cobble: new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.95 }),
+    kerb: flat(0xe8c27a)
+  };
+  return citrus;
+}
+
 let shared = null;
 export function structureMaterials() {
   if (shared) return shared;

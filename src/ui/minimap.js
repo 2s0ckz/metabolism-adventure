@@ -3,7 +3,7 @@ import { NODE_POSITIONS, COMPARTMENTS, REGION_PATCHES } from '../data/layout.js'
 
 const PATH_COLORS = {
   glycolysis: '#f2e9d2', gluconeogenesis: '#9fc2e8', glycogen: '#e0b86a', ppp: '#c7aef2',
-  shunt: '#f0a3a3', anaerobic: '#b8c4d0', amino: '#b8c4d0', oxidative: '#f0b58c', tca: '#f0b58c'
+  shunt: '#f0a3a3', anaerobic: '#b8c4d0', amino: '#b8c4d0', oxidative: '#f0b58c', tca: '#f0a8c0', anaplerosis: '#e0cfa0'
 };
 
 export class Minimap {

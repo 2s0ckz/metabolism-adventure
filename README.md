@@ -1,4 +1,4 @@
-# Metabolism Adventure — Glycolysis Valley (playable prototype)
+# Metabolism Adventure — Glycolysis Valley & TCA Kingdom (playable prototype)
 
 **Play it now:** <https://2s0ckz.github.io/metabolism-adventure/> (desktop with keyboard and mouse, or phone and
 tablet with touch: left joystick walks, push it to the rim to run, drag anywhere else to look, round buttons for
@@ -7,10 +7,16 @@ Inspect, Map and Missions; long-press Map for sound and graphics settings).
 A third-person 3D browser game for learning metabolic pathways the way you learn a city: metabolites are
 permanent places, enzyme reactions are the roads between them, and you walk the routes until you know them.
 
-This first vertical slice is **Glycolysis Valley**: the ten glycolytic reactions from glucose to pyruvate, the
-glycogen branch, the pentose phosphate pathway, the 2,3-BPG shunt, the gluconeogenesis bypasses, and the
-pyruvate junction leading into a walled mitochondrion (with locked gates toward future worlds), set in a
-golden-hour valley built from photoscanned assets.
+Two worlds are built, joined by causeways:
+
+- **Glycolysis Valley**, candy country: the ten glycolytic reactions from glucose to pyruvate, the glycogen
+  branch, the pentose phosphate pathway, the 2,3-BPG shunt and the gluconeogenesis bypasses, in a pastel
+  meadow with lollipop and cotton-candy trees, gumdrop shrubs and candy-cane posts along the roads.
+- **The TCA Kingdom**, citrus country in the clouds: aerobic metabolism lives up in the air, so the walled
+  mitochondrion is a sky island south-east of the valley, ringed by a sea of cloud. Inside the white walls
+  the eight reactions of the citric acid cycle run clockwise around a great wheel, with orange, lemon and
+  lime trees between the plazas; the roads in from Pyruvate Junction are causeways over the cloud, and the
+  anaplerotic and nitrogen roads (propionyl-CoA, glutamate, aspartate) sit on islets outside the wall.
 
 ## Run it
 
@@ -59,12 +65,18 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   frame, so every journey is a sequence of real reactions, which is what builds the mental map.
 - **One-way roads are one-way.** An irreversible reaction (hexokinase, PFK-1, pyruvate kinase, PDH, the
   bypasses…) physically cannot be walked against its arrow: you are stopped at the plaza edge with a note on why.
-  To come back you need the bypass road, exactly as the cell does. The mitochondrial stub (acetyl-CoA,
-  citrate) has no way back at all in this valley, so those plazas offer a “walk back” to the last plaza of
-  the main loop.
-- **Explorable 3D world** of 26 metabolite plazas and 34 enzyme roads with direction markers (one-way vs
-  reversible), timber signposts listing cofactors, a brick-walled mitochondrion with arched gates where roads
-  cross the membrane, and iron gates toward future worlds. Geography is fixed (`src/data/layout.js`).
+  To come back you need the bypass road, exactly as the cell does. (Any plaza with no walkable way back to
+  the main loop would offer a “walk back”; with the kingdom built there are none.)
+- **Explorable 3D world** of 35 metabolite plazas and 44 enzyme roads with direction markers (one-way vs
+  reversible), timber signposts listing cofactors, a white-walled mitochondrion (the TCA Kingdom) with arched
+  gates where roads cross the membrane, and iron gates toward future worlds. Geography is fixed
+  (`src/data/layout.js`).
+- **Two art directions in one map.** `zoneAt(x, z)` picks the style: the valley is candy country (lollipop
+  and cotton-candy trees among the meadow trees, gumdrop shrubs, candy-cane posts at every plaza and along
+  the roads); the kingdom is citrus country (orange, lemon and lime trees hung with fruit, cream and
+  tangerine buildings from `citrusMaterials()`, lime turf). Beyond the island's rim the terrain drops forty
+  metres into a sea of flat-shaded cloud puffs (`buildCloudSea` in `src/world/vegetation.js`), so the
+  roads out of Pyruvate Junction read as causeways and the gateway plazas as islets.
 - **Molecule statues.** Every plaza has a ball-and-stick sculpture of its metabolite at the centre, generated
   from the molecule's SMILES string in `src/data/pathways.js` (a small parser builds the atom graph, a 3D force
   layout shapes it, CPK-coloured enamel atoms on bronze bonds), slowly turning on a stone pedestal. Glucose is
@@ -117,10 +129,17 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   4. *Stock the Warehouse* – glucose → glycogen, unguided.
   5. *Through the Mitochondrial Gate* – F1,6-BP → acetyl-CoA, unguided.
   6. *The Way Back* – pyruvate → glucose through the four gluconeogenesis bypass enzymes.
-- **Clinical mysteries (2)**: a deficiency closes a road (barricade with a pulsing lamp); you carry the
+  7. *First Turn of the Great Wheel* – acetyl-CoA once round the cycle to oxaloacetate, guided.
+  8. *Round Again, Lights Out* – citrate → malate from memory.
+  9. *Odd-Chain Fuel Comes In* – propionyl-CoA → oxaloacetate through propionyl-CoA carboxylase (biotin) and
+     methylmalonyl-CoA mutase (B12): anaplerosis.
+  10. *Nitrogen Leaves the Kingdom* – glutamate → aspartate: transamination off at α-KG, round the wheel,
+      transamination back on at oxaloacetate.
+- **Clinical mysteries (4)**: a deficiency closes a road (barricade with a pulsing lamp); you carry the
   patient's sample through the valley; investigation checkpoints with retrieval questions; a debrief listing
-  mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency* and *pyruvate kinase
-  deficiency*.
+  mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency*, *pyruvate kinase
+  deficiency*, *arsenic poisoning* (both lipoic-acid enzymes, PDH and α-KG dehydrogenase, closed at once)
+  and *vitamin B12 deficiency* (methylmalonyl-CoA mutase).
 - **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
   missions unlocking in order, spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`.
 - **Data-driven biochemistry**: nodes, edges, direction, cofactors, compartments, regulation and deficiencies
@@ -183,7 +202,9 @@ swap any model id in `vegetation.js` / `landmarks.js` for another Poly Haven ass
 ## Design notes and deliberate choices
 
 - Reactions with two substrates or two products (aldolase, transketolase/transaldolase, citrate synthase) are
-  modelled as single edges with the partner metabolites listed as co-substrates on the sign. The non-oxidative
+  modelled as single edges with the partner metabolites listed as co-substrates on the sign. In the kingdom,
+  glutamate dehydrogenase and the transaminases share one road (α-KG ⇌ glutamate), and the
+  D/L-methylmalonyl-CoA epimerase step is folded into propionyl-CoA carboxylase. The non-oxidative
   PPP is simplified to two reversible roads (R5P ⇌ GAP, X5P ⇌ F6P) rather than modelling S7P and E4P.
 - Hexokinase/G6Pase and PFK-1/FBPase-1 are drawn as separate lanes between the same plazas so one-way traffic
   in each direction is visible.
@@ -195,8 +216,9 @@ swap any model id in `vegetation.js` / `landmarks.js` for another Poly Haven ass
 
 ## What remains for future worlds
 
-- TCA Kingdom, Fatty Acid Factory, Urea Cycle, Amino Acid Islands, Cori Cycle Crossing, Nucleotide Harbor
-  (gates already exist at citrate/acetyl-CoA, lactate, alanine and ribose-5-P).
+- Fatty Acid Factory, Urea Cycle, Amino Acid Islands, Cori Cycle Crossing, Nucleotide Harbor (gates already
+  exist at propionyl-CoA, aspartate, glutamate/alanine, lactate and ribose-5-P). The electron transport
+  chain is only a power station at the succinate plaza so far.
 - Fructose and galactose entry points; the glycerol-3-phosphate shuttle from DHAP; serine from 3-PG.
 - More disorders: hexokinase deficiency, von Gierke, McArdle, transketolase/thiamine, PDH deficiency, fluoride
   and arsenic poisoning (data hooks already exist on edges).
