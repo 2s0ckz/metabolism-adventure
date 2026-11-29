@@ -291,53 +291,91 @@ export function iceCreamConeGeometry(seed, scoopColor) {
 }
 
 /**
- * A big citrus slice: rind, white pith, and pulp in eight wedges with pale
- * membranes between them. Radius 1, thickness 0.12, lying flat (y up).
+ * A half citrus slice, the kind that sits on the rim of a glass: a semicircle
+ * standing on its flat cut edge. Coloured rind with darker pores, a pale pith
+ * band, five pulp wedges with pale membranes between them and a juice
+ * highlight in each. Flat edge on y=0 along x, arc up to y=1, thickness 0.16
+ * along z.
  */
-export function citrusSliceGeometry(seed, { rind, pulp }) {
+export function citrusHalfGeometry(seed, { rind, pulp }) {
   const rng = mulberry32(seed);
-  const disc = new THREE.CylinderGeometry(1, 1, 0.12, 48, 1);
-  const wedges = 8, phase = rng() * Math.PI * 2;
-  const pale = new THREE.Color(pulp).lerp(new THREE.Color(0xffffff), 0.75).getHex();
-  const pith = 0xfff9ec;
-  const g = colorFaces(disc, (x, y, z) => {
+  const T = 0.16;
+  // built flat first (half-disc on the +x side of the xz plane, thickness along y), coloured, then stood up
+  const half = new THREE.CylinderGeometry(1, 1, T, 40, 1, false, 0, Math.PI);
+  const wedges = 5, W = Math.PI / wedges;
+  const pulpC = new THREE.Color(pulp);
+  const pale = pulpC.clone().lerp(new THREE.Color(0xfff8e6), 0.8).getHex();
+  const pith = 0xfff6dc;
+  const rindDark = new THREE.Color(rind).offsetHSL(0, 0.05, -0.16).getHex();
+  const jitterA = rng() * 0.1;
+  const g = colorFaces(half, (x, y, z) => {
     const r = Math.hypot(x, z);
-    if (r > 0.985 || Math.abs(y) < 0.055) return rind;                  // the side faces
-    if (r > 0.9) return rind;
-    if (r > 0.82) return pith;
-    const a = ((Math.atan2(z, x) + phase) % (Math.PI * 2 / wedges) + Math.PI * 2 / wedges) % (Math.PI * 2 / wedges);
-    const membrane = a < 0.055 || a > Math.PI * 2 / wedges - 0.055 || r < 0.07;
-    if (membrane) return pale;
-    // slightly darker toward the rind, like the juice vesicles
-    return new THREE.Color(pulp).offsetHSL(0, 0, -(r - 0.4) * 0.12).getHex();
+    const ang = Math.atan2(z, x) + Math.PI / 2;                 // 0 at one end of the cut, π at the other
+    if (Math.abs(y) < T * 0.45) {                                // the curved side: rind with pores
+      const pore = ((ang * 11 + jitterA) % 1) < 0.14 && ((y * 30 + 100) % 1) < 0.5;
+      return pore ? rindDark : rind;
+    }
+    if (r > 0.9) return (((ang * 14) % 1) < 0.1 && r < 0.96) ? rindDark : rind;
+    if (r > 0.8) return pith;
+    if (x < 0.07) return pith;                                     // pith band along the cut edge
+    const wi = Math.min(wedges - 1, Math.floor(ang / W)), local = ang - wi * W;
+    if (local < 0.06 || local > W - 0.06 || r < 0.1) return pale;  // membranes and the core
+    // a glossy highlight toward the outer end of each wedge
+    const hx = 0.58 * Math.cos(wi * W + W * 0.55 - Math.PI / 2), hz = 0.58 * Math.sin(wi * W + W * 0.55 - Math.PI / 2);
+    if (Math.hypot(x - hx, z - hz) < 0.075) return 0xfffdf4;
+    return pulpC.clone().offsetHSL(0, 0, (r - 0.45) * -0.1).getHex();
   });
-  return g;
+  const cut = new THREE.BoxGeometry(0.02, T, 2.0);
+  cut.translate(0.01, 0, 0);
+  const cutC = colorFaces(cut, () => pith);
+  const out = mergeKeepingColors([g, cutC]);
+  out.rotateX(Math.PI / 2);     // disc into the x-y plane, thickness along z
+  out.rotateZ(Math.PI / 2);     // arc up, flat cut edge along x at y=0
+  out.computeBoundingBox();
+  return out;
 }
 
-/** A soft cloud puff for the cloud sea: a cluster of flattened blobs, warm white on top and peach below. Width ~1. */
+/** Flat slices for lying on the cloud: the same half slice is used; kept for compatibility. */
+export const citrusSliceGeometry = citrusHalfGeometry;
+
+/**
+ * A solid, puffy cumulus for the cloud sea: a cluster of smooth spheres (no
+ * jitter, smooth normals), a wide base and a heaped top. Warm white above,
+ * peach-gold underneath. Width ~1; `userData.top` is the height of the crown.
+ */
 export function cloudPuffGeometry(seed) {
   const rng = mulberry32(seed);
   const parts = [];
-  // a wide base of blobs with a taller heap piled on top: cumulus, not a snowdrift
-  const n = 7 + Math.floor(rng() * 5);
-  for (let i = 0; i < n; i++) {
-    const top = i >= n - 3;
-    const r = (top ? 0.26 : 0.2) + rng() * 0.22;
-    const blob = new THREE.IcosahedronGeometry(r, 2);
-    jitter(blob, rng, r * 0.16, top ? 1.05 : 0.8);
-    const spread = top ? 0.3 : 0.95;
-    blob.translate((rng() - 0.5) * spread, (top ? 0.3 : 0.1) + r * 0.6 + rng() * 0.12, (rng() - 0.5) * spread * 0.7);
-    parts.push({ geo: blob, color: PALETTE.cloud });
+  const sphere = (r, x, y, z) => { const s = new THREE.SphereGeometry(r, 20, 14); s.scale(1, 0.88, 1); s.translate(x, y, z); return s; };
+  // base ring
+  const ring = 5 + Math.floor(rng() * 3);
+  for (let i = 0; i < ring; i++) {
+    const a = (i / ring) * Math.PI * 2 + rng() * 0.5, d = 0.24 + rng() * 0.14;
+    const r = 0.2 + rng() * 0.1;
+    parts.push({ geo: sphere(r, Math.cos(a) * d, r * 0.55, Math.sin(a) * d * 0.7), color: PALETTE.cloud });
+  }
+  // centre and crown
+  parts.push({ geo: sphere(0.34 + rng() * 0.08, 0, 0.3, 0), color: PALETTE.cloud });
+  const crown = 2 + Math.floor(rng() * 3);
+  for (let i = 0; i < crown; i++) {
+    const a = rng() * Math.PI * 2, d = 0.08 + rng() * 0.16, r = 0.16 + rng() * 0.1;
+    parts.push({ geo: sphere(r, Math.cos(a) * d, 0.5 + rng() * 0.14, Math.sin(a) * d * 0.7), color: PALETTE.cloud });
   }
   const geo = mergeColored(parts);
+  geo.computeBoundingBox();
+  const top = geo.boundingBox.max.y;
   const p = geo.attributes.position, c = geo.attributes.color, shade = new THREE.Color(PALETTE.cloudShade), white = new THREE.Color(PALETTE.cloud);
   for (let i = 0; i < p.count; i++) {
-    const t = THREE.MathUtils.clamp((p.getY(i) + 0.02) / 0.85, 0, 1);
-    const k = shade.clone().lerp(white, Math.pow(t, 1.4));
+    const t = THREE.MathUtils.clamp((p.getY(i) + 0.05) / top, 0, 1);
+    const k = shade.clone().lerp(white, Math.pow(t, 1.3));
     c.setXYZ(i, k.r, k.g, k.b);
   }
+  geo.userData.top = top;
   return geo;
 }
+
+/** Smooth-shaded material for the clouds: soft rounded shading, a touch of self-light so they stay bright in shadow. */
+export const cloudMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, emissive: 0x3a2e24, emissiveIntensity: 0.35 });
 
 /** Shared vertex-colour flat material for all stylised vegetation. */
 export const vegetationMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
@@ -354,10 +392,10 @@ export class InstancedField {
     this.count = 0;
     this._d = new THREE.Object3D();
   }
-  add(x, y, z, scale = 1, yaw = 0, tilt = 0) {
+  add(x, y, z, scale = 1, yaw = 0, tilt = 0, roll = null) {
     if (this.count >= this.mesh.instanceMatrix.count) return;
     this._d.position.set(x, y, z);
-    this._d.rotation.set(tilt, yaw, tilt * 0.5);
+    this._d.rotation.set(tilt, yaw, roll ?? tilt * 0.5);
     this._d.scale.setScalar(scale);
     this._d.updateMatrix();
     this.mesh.setMatrixAt(this.count++, this._d.matrix);

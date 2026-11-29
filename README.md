@@ -78,7 +78,8 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   cones); the roundabout is cloud country (plank walkways and decks built by `walkwayGeometry` /
   `deckGeometry`, cream and tangerine buildings from `citrusMaterials()`). Beyond the cliff the terrain
   drops forty metres and `buildCloudSea` (`src/world/vegetation.js`) fills the zone with two thousand
-  flat-shaded golden cloud puffs, sized by their distance from the walkways, and seventy citrus slices.
+  smooth-shaded golden cumulus puffs (clusters of spheres, sized by their distance from the walkways) and
+  some three hundred citrus half-slices nestled on their crowns, most standing on the cut edge.
 - **Two music beds.** The procedural music switches with the zone: the valley's warm triangle-wave pad in C
   with pentatonic plucks, and the roundabout's airy sine pad an octave up in lydian colours with slower,
   bell-like plucks and fewer birds (`sound.setZone`).

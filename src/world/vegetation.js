@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 import { WIND } from './assets.js';
 import { buildGrassField, buildFlowerField } from './grass.js';
-import { PALETTE, treeGeometry, rockGeometry, shrubGeometry, lollipopGeometry, gumdropGeometry, candyCaneGeometry, iceCreamConeGeometry, citrusSliceGeometry, cloudPuffGeometry, InstancedField, vegetationMaterial } from './stylized.js';
+import { PALETTE, treeGeometry, rockGeometry, shrubGeometry, lollipopGeometry, gumdropGeometry, candyCaneGeometry, iceCreamConeGeometry, citrusHalfGeometry, cloudPuffGeometry, cloudMaterial, InstancedField, vegetationMaterial } from './stylized.js';
 
 /**
  * The stylised flora, chosen by zone. Glycolysis Valley is candy country: the
@@ -133,7 +133,9 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
     const y = terrain.heightAt(x, z);
     if (y > 24 || y < -3 || terrain.slopeAt(x, z) > 0.6) continue;
     conePts.push({ x, z });
-    coneFields[ic % coneFields.length].add(x, y - 0.05, z, 5 + rng() * 4.5, rng() * Math.PI * 2, (rng() - 0.5) * 0.1);
+    // leaning up to 30 degrees, each its own way
+    const lean = rng() * 0.52, dir = rng() * Math.PI * 2;
+    coneFields[ic % coneFields.length].add(x, y - 0.05, z, 5 + rng() * 4.5, rng() * Math.PI * 2, Math.cos(dir) * lean, Math.sin(dir) * lean);
     ic++;
   }
   for (const f of coneFields) group.add(f.finalize());
@@ -195,11 +197,13 @@ function buildCloudSea(terrain, rng) {
   group.add(sea);
 
   const sample = () => ({ x: cz.x - 30 + rng() * 300, z: cz.z - 30 + rng() * 300 });
-  // puffs: dense, big, and never on the walkways
-  const puffs = [0, 1, 2, 3].map((i) => new InstancedField(cloudPuffGeometry(700 + i), 520, vegetationMaterial, { castShadow: false }));
+  // puffs: dense, solid cumulus, never on the walkways
+  const puffGeos = [0, 1, 2, 3].map((i) => cloudPuffGeometry(700 + i));
+  const puffs = puffGeos.map((geo) => new InstancedField(geo, 560, cloudMaterial, { castShadow: false }));
+  for (const p of puffs) p.mesh.receiveShadow = false;
   const puffPts = [];
   let n = 0, tries = 0, i = 0;
-  while (n < 2000 && tries < 40000) {
+  while (n < 2100 && tries < 40000) {
     tries++;
     const { x, z } = sample();
     const ch = terrain.chasmAt(x, z);
@@ -212,13 +216,14 @@ function buildCloudSea(terrain, rng) {
     else { s = 12 + rng() * 12; y = -5 - s * 0.5; }
     if (dNet < 5 + s * 0.45) continue;                       // leave the walkways and decks clear
     if (puffPts.some((p) => Math.hypot(p.x - x, p.z - z) < s * 0.3)) continue;
-    puffPts.push({ x, z });
-    puffs[i++ % 4].add(x, y, z, s, rng() * Math.PI * 2);
+    const k = i++ % 4;
+    puffPts.push({ x, z, s, y, top: y + s * puffGeos[k].userData.top, dNet });
+    puffs[k].add(x, y, z, s, rng() * Math.PI * 2);
     n++;
   }
   // a line of clouds piled against the cliff below the valley's edge
   tries = 0;
-  while (n < 2080 && tries < 4000) {
+  while (n < 2180 && tries < 4000) {
     tries++;
     const along = rng();
     const x = along < 0.5 ? cz.x + 8 + rng() * 10 : cz.x + 10 + rng() * 260;
@@ -230,23 +235,22 @@ function buildCloudSea(terrain, rng) {
   }
   for (const p of puffs) group.add(p.finalize());
 
-  // citrus slices lying on the clouds, a few propped up at an angle
+  // citrus half-slices nestled on the cloud tops: lots of them, most standing on their cut edge, some lying down
   const kinds = Object.entries(PALETTE.citrus);
-  const slices = kinds.map(([name, cols], k) => new InstancedField(citrusSliceGeometry(800 + k, cols), 24, vegetationMaterial));
+  const slices = kinds.map(([name, cols], k) => new InstancedField(citrusHalfGeometry(800 + k, cols), 90, vegetationMaterial));
   let sc = 0; tries = 0;
-  const slicePts = [];
-  while (sc < 70 && tries < 20000) {
+  const seats = puffPts.filter((p) => p.s >= 6 && p.dNet > 6.5 && p.dNet < 110);
+  while (sc < 340 && tries < 6000 && seats.length) {
     tries++;
-    const { x, z } = sample();
-    if (terrain.chasmAt(x, z) < 0.6) continue;
-    const dNet = terrain.distToNetwork(x, z);
-    if (dNet < 9 || dNet > 90) continue;
-    if (slicePts.some((p) => Math.hypot(p.x - x, p.z - z) < 20)) continue;
-    slicePts.push({ x, z });
-    const r = 4 + rng() * 5;
-    const propped = rng() < 0.3;
+    const seat = seats[Math.floor(rng() * seats.length)];
+    if (seat.used) continue;
+    seat.used = true;
+    const r = THREE.MathUtils.clamp(seat.s * 0.38, 2.4, 6.5);
+    const ox = (rng() - 0.5) * seat.s * 0.2, oz = (rng() - 0.5) * seat.s * 0.2;
     const field = slices[sc % slices.length];
-    field.add(x, propped ? r * 0.55 - 2.5 : -2.6 + rng() * 1.2, z, r, rng() * Math.PI * 2, propped ? 0.9 + rng() * 0.5 : (rng() - 0.5) * 0.25);
+    const lying = rng() < 0.28;
+    if (lying) field.add(seat.x + ox, seat.top - r * 0.08, seat.z + oz, r, rng() * Math.PI * 2, Math.PI / 2 + (rng() - 0.5) * 0.3, (rng() - 0.5) * 0.2);
+    else field.add(seat.x + ox, seat.top - r * 0.18, seat.z + oz, r, rng() * Math.PI * 2, (rng() - 0.5) * 0.3, (rng() - 0.5) * 0.35);
     sc++;
   }
   for (const f of slices) group.add(f.finalize());

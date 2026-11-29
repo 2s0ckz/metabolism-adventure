@@ -347,14 +347,7 @@ export class World {
         deck.receiveShadow = true;
         deck.castShadow = true;
         group.add(deck);
-        const platform = new THREE.Mesh(new THREE.CylinderGeometry(16, 15.2, 0.5, 40), M.planksDark);
-        platform.position.y = -0.2;
-        platform.receiveShadow = true;
-        group.add(platform);
-        const planks = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 0.1, 40), M.planks);
-        planks.position.y = 0.05;
-        planks.receiveShadow = true;
-        group.add(planks);
+        group.userData.cloudPads = [];    // small plank pads for the building and the gate, added once their sides are known
       } else {
         const plaza = new THREE.Mesh(new THREE.CylinderGeometry(WORLD.plazaRadius, WORLD.plazaRadius + 0.5, 0.4, 48), M.cobble);
         plaza.position.y = 0.2;
@@ -386,6 +379,28 @@ export class World {
       group.add(landmark);
       this.animated.push(landmark);
       this.obstacleSources.push({ group, landmark });
+      if (inCloud) {
+        // over the cloud the building stands on its own small plank pad, reached by a stub of walkway from the deck
+        const pad = (dir, dist, radius) => {
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius - 0.3, 0.3, 28), M.planks);
+          disc.position.set(dir.x * dist, 0.1, dir.z * dist);
+          disc.receiveShadow = true;
+          disc.castShadow = true;
+          group.add(disc);
+          const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.12, 8, 40), M.planksDark);
+          rim.rotation.x = Math.PI / 2;
+          rim.position.set(dir.x * dist, 0.26, dir.z * dist);
+          group.add(rim);
+          const gapLen = Math.max(0.5, dist - radius - WORLD.plazaRadius + 0.4);
+          const stub = new THREE.Mesh(this.walkwayGeometry(2.2, gapLen + 1.0), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+          const mid = WORLD.plazaRadius + 0.1 + gapLen / 2;
+          stub.position.set(dir.x * mid, 0.09, dir.z * mid);
+          stub.rotation.y = Math.atan2(dir.x, dir.z);
+          group.add(stub);
+        };
+        if (away) pad(away.v, 10.5, 6.2);
+        if (m.gateway && gateDir) pad(gateDir.v, 6.6, 3.8);
+      }
 
       if (m.gateway && gateDir) {
         const gd = gateDir.v;
