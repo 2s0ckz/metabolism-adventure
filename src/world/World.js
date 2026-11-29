@@ -137,7 +137,8 @@ export class World {
       if (walkway) {
         color = 0xffffff;
         roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen), roadMat);
+        // planks run under the decks; the railings stop just outside each deck's rim
+        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, len - 2 * (WORLD.plazaRadius + 1.1)), roadMat);
         road.castShadow = true;
       } else {
         color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
@@ -221,7 +222,7 @@ export class World {
    * pair of bearers underneath, and post-and-rail railings on both sides.
    * Built as one vertex-coloured geometry, centred, running along +z.
    */
-  walkwayGeometry(width, length) {
+  walkwayGeometry(width, length, railLength = length) {
     const parts = [];
     const wood = [0xcfa36c, 0xc2955f, 0xd8ad78, 0xb98a56];
     const dark = PALETTE.woodDark;
@@ -238,21 +239,25 @@ export class World {
       beam.translate(x, -0.17, 0);
       parts.push({ geo: beam, color: dark });
     }
-    const postEvery = 2.6, posts = Math.max(2, Math.round(length / postEvery));
-    for (const side of [-1, 1]) {
-      const x = side * (width / 2 + 0.28);
-      for (let i = 0; i <= posts; i++) {
-        const z = -length / 2 + (i / posts) * length;
-        const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
-        post.translate(x, 0.5, z);
-        parts.push({ geo: post, color: dark });
+    // railings are shorter than the planks: they stop at the deck edges so rails from different walkways never cross
+    const rl = Math.max(0, railLength);
+    if (rl > 0.5) {
+      const postEvery = 2.6, posts = Math.max(1, Math.round(rl / postEvery));
+      for (const side of [-1, 1]) {
+        const x = side * (width / 2 + 0.28);
+        for (let i = 0; i <= posts; i++) {
+          const z = -rl / 2 + (i / posts) * rl;
+          const post = new THREE.BoxGeometry(0.14, 1.05, 0.14);
+          post.translate(x, 0.5, z);
+          parts.push({ geo: post, color: dark });
+        }
+        const rail = new THREE.BoxGeometry(0.1, 0.08, rl);
+        rail.translate(x, 1.0, 0);
+        parts.push({ geo: rail, color: wood[0] });
+        const mid = new THREE.BoxGeometry(0.06, 0.06, rl);
+        mid.translate(x, 0.55, 0);
+        parts.push({ geo: mid, color: dark });
       }
-      const rail = new THREE.BoxGeometry(0.1, 0.08, length);
-      rail.translate(x, 1.0, 0);
-      parts.push({ geo: rail, color: wood[0] });
-      const mid = new THREE.BoxGeometry(0.06, 0.06, length);
-      mid.translate(x, 0.55, 0);
-      parts.push({ geo: mid, color: dark });
     }
     return mergeColored(parts);
   }
@@ -392,7 +397,7 @@ export class World {
           rim.position.set(dir.x * dist, 0.26, dir.z * dist);
           group.add(rim);
           const gapLen = Math.max(0.5, dist - radius - WORLD.plazaRadius + 0.4);
-          const stub = new THREE.Mesh(this.walkwayGeometry(2.2, gapLen + 1.0), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+          const stub = new THREE.Mesh(this.walkwayGeometry(2.2, gapLen + 1.0, gapLen - 0.6), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
           const mid = WORLD.plazaRadius + 0.1 + gapLen / 2;
           stub.position.set(dir.x * mid, 0.09, dir.z * mid);
           stub.rotation.y = Math.atan2(dir.x, dir.z);
