@@ -1,7 +1,9 @@
 // Mission definitions. Delivery missions are validated against the reaction
 // graph (each arrival must follow a valid, correctly directed, unblocked edge).
-// Clinical missions switch on a deficiency and walk the player through
-// investigation checkpoints with retrieval questions.
+// Clinical missions switch on a deficiency and walk the player, as an
+// investigator rather than a molecule, through checkpoints with retrieval
+// questions: find the closed road, see what piles up behind it and what runs
+// dry beyond it. Barricades are solid; the player jumps over them.
 
 export const MISSIONS = [
   {
@@ -202,8 +204,8 @@ export const MISSIONS = [
           explain: 'Right shift. Patients with pyruvate kinase deficiency tolerate their anaemia surprisingly well because of it.' }
       },
       {
-        at: 'pyruvate', title: 'Quiet junction', crossBarrier: true,
-        text: 'You climb over the barricade to look at the junction. Little pyruvate arrives here, and little lactate is made. Note what is absent: no Heinz bodies, because NADPH (from the gardens) is fine.',
+        at: 'pyruvate', title: 'Quiet junction',
+        text: 'Jump the barricade and look at the junction. Little pyruvate arrives here and little lactate is made; the PEP stays piled up behind you, where nothing can act on it. Note what is absent: no Heinz bodies, because NADPH (from the gardens) is fine.',
         question: { prompt: 'Where are the damaged red cells destroyed in pyruvate kinase deficiency?',
           choices: ['Inside blood vessels (intravascular)', 'In the spleen (extravascular)', 'In the kidney', 'In the bone marrow'],
           answer: 1,
@@ -306,25 +308,25 @@ export const MISSIONS = [
     start: 'pyruvate',
     unlockAfter: 'm7-wheel',
     description: 'A farm worker with vomiting, rice-water diarrhoea, a garlic smell and a lactic acidosis. Two roads into the kingdom have been poisoned at once.',
-    intro: 'A 41-year-old agricultural worker arrives with hours of vomiting, profuse watery diarrhoea and abdominal pain. His breath smells of garlic, his blood pressure is low, the ECG shows a long QT and the lactate is 9 mmol/L. The pesticide he was decanting contained arsenic. Take a pyruvate sample from the junction and find out why the furnace is cold.',
+    intro: 'A 41-year-old agricultural worker arrives with hours of vomiting, profuse watery diarrhoea and abdominal pain. His breath smells of garlic, his blood pressure is low, the ECG shows a long QT and the lactate is 9 mmol/L. The pesticide he was decanting contained arsenic. Start at Pyruvate Junction, follow the pyruvate dehydrogenase road over the cliff and find out why the furnace is cold.',
     checkpoints: [
       {
-        at: 'acetylcoa', title: 'The furnace is cold', crossBarrier: true,
-        text: 'The pyruvate dehydrogenase road is barricaded and you climb over it still holding pyruvate. Nothing is being burned here. The barrier sign reads: lipoic acid bound by arsenite.',
+        at: 'acetylcoa', title: 'The furnace is cold',
+        text: 'The pyruvate dehydrogenase road is barricaded; jump it to reach the furnace. Nothing is being burned here: no pyruvate gets through, and the pyruvate piling up behind the barricade is being pushed to lactate and alanine instead. The barrier sign reads: lipoic acid bound by arsenite.',
         question: { prompt: 'Arsenite inactivates pyruvate dehydrogenase by binding which cofactor?',
           choices: ['Thiamine pyrophosphate', 'Lipoic acid', 'FAD', 'Coenzyme A'], answer: 1,
           explain: 'Arsenite bridges the two thiols of reduced lipoic acid, the swinging arm of the E2 subunit. Dimercaprol (BAL) works by offering competing thiols.' }
       },
       {
         at: 'akg', title: 'The wheel still half turns',
-        text: 'Your pyruvate sample is still pyruvate: nothing in the kingdom works on it. In the patient the wheel is primed from the other side, pyruvate carboxylase to oxaloacetate, and citrate synthase, aconitase and isocitrate dehydrogenase all still run. So the wheel turns as far as alpha-ketoglutarate, and here it stops. Look at the sign on the road ahead.',
+        text: 'Nothing came through the furnace, yet the wheel turns this far. In the patient it is primed from the other side, pyruvate carboxylase to oxaloacetate, and citrate synthase, aconitase and isocitrate dehydrogenase all still run. So the wheel turns as far as alpha-ketoglutarate, and here it stops. Look at the sign on the road ahead.',
         question: { prompt: 'Which second enzyme does arsenite poison, for the same reason as PDH?',
           choices: ['Succinate dehydrogenase', 'Alpha-ketoglutarate dehydrogenase', 'Malate dehydrogenase', 'Citrate synthase'], answer: 1,
           explain: 'Alpha-ketoglutarate dehydrogenase is built like PDH: E1 with TPP, E2 with lipoic acid, E3 with FAD. Both lipoic-acid enzymes stop. Thiamine deficiency hits the same pair (plus transketolase).' }
       },
       {
-        at: 'succinylcoa', title: 'Nothing arrives at the forge', crossBarrier: true,
-        text: 'Over the second barricade: still carrying alpha-ketoglutarate. Succinyl-CoA, GTP and the second CO2 are not being made. Aerobic ATP production has collapsed in every tissue, and pyruvate is pouring into lactate back at the junction.',
+        at: 'succinylcoa', title: 'Nothing arrives at the forge',
+        text: 'Over the second barricade, the forge is idle. Succinyl-CoA, GTP and the second CO2 are not being made; the alpha-ketoglutarate backed up behind you leaks away as glutamate. Aerobic ATP production has collapsed in every tissue, and pyruvate is pouring into lactate back at the junction.',
         question: { prompt: 'What explains the raised anion-gap acidosis in this patient?',
           choices: ['Ketoacids from unrestrained fatty acid oxidation', 'Lactate, because pyruvate cannot be oxidised and tissues rely on anaerobic glycolysis', 'Methylmalonic acid', 'Loss of bicarbonate in the diarrhoea'], answer: 1,
           explain: 'With PDH and alpha-KGDH blocked, ATP must come from glycolysis, which needs NAD+ regenerated by lactate dehydrogenase. Lactate rises. (The diarrhoea causes a normal-gap acidosis on top.)' }
@@ -338,19 +340,19 @@ export const MISSIONS = [
     deficiency: 'b12',
     start: 'propionylcoa',
     unlockAfter: 'c3-arsenic',
-    description: 'A 68-year-old with fatigue, numb feet, an unsteady walk and an MCV of 118. Follow a propionyl-CoA sample into the kingdom and find the road that will not take it.',
-    intro: 'A 68-year-old woman has months of fatigue, pins and needles in both feet and an unsteady gait in the dark. Haemoglobin 8.9, MCV 118, hypersegmented neutrophils on the film, anti-intrinsic-factor antibodies positive. Take the propionyl-CoA sample from the silo outside the walls and carry it toward the forge.',
+    description: 'A 68-year-old with fatigue, numb feet, an unsteady walk and an MCV of 118. Follow the propionyl-CoA road into the roundabout and find the road that is closed.',
+    intro: 'A 68-year-old woman has months of fatigue, pins and needles in both feet and an unsteady gait in the dark. Haemoglobin 8.9, MCV 118, hypersegmented neutrophils on the film, anti-intrinsic-factor antibodies positive. Start at the propionyl-CoA silo outside the walls and follow its road toward the forge.',
     checkpoints: [
       {
         at: 'methylmalonylcoa', title: 'Carboxylated, then stuck',
-        text: 'Propionyl-CoA carboxylase worked: biotin is fine and you now hold methylmalonyl-CoA. But the road ahead to the forge is barricaded. The mutase has no adenosylcobalamin.',
+        text: 'Propionyl-CoA carboxylase is working: biotin is fine, and propionyl-CoA is being carboxylated to methylmalonyl-CoA. But the road ahead to the forge is barricaded and methylmalonyl-CoA is piling up here. The mutase has no adenosylcobalamin.',
         question: { prompt: 'Which TWO human enzymes depend on vitamin B12?',
           choices: ['Methylmalonyl-CoA mutase and methionine synthase', 'Pyruvate carboxylase and propionyl-CoA carboxylase', 'Transketolase and pyruvate dehydrogenase', 'ALA synthase and AST'], answer: 0,
           explain: 'Methylmalonyl-CoA mutase (adenosylcobalamin) and methionine synthase (methylcobalamin). The second explains the megaloblastic anaemia and the folate trap; the first explains the raised methylmalonic acid and much of the neurological damage.' }
       },
       {
-        at: 'succinylcoa', title: 'Over the barricade, sample unchanged', crossBarrier: true,
-        text: 'You climb into the forge still holding methylmalonyl-CoA: nothing here could rearrange it. Methylmalonic acid is building up in the blood and urine, and abnormal odd-chain fatty acids are being built into myelin.',
+        at: 'succinylcoa', title: 'The forge runs on other fuel',
+        text: 'Jump the barricade into the forge. No succinyl-CoA arrives from methylmalonyl-CoA; what is here came round the wheel from alpha-ketoglutarate. Behind you the backed-up methylmalonyl-CoA is being hydrolysed to methylmalonic acid, which rises in blood and urine, and abnormal odd-chain fatty acids are being built into myelin.',
         question: { prompt: 'Which pair of laboratory results distinguishes B12 deficiency from folate deficiency?',
           choices: ['Homocysteine raised in both; methylmalonic acid raised only in B12 deficiency', 'Methylmalonic acid raised in both; homocysteine raised only in folate deficiency', 'Neither is raised in folate deficiency', 'Both are raised only in folate deficiency'], answer: 0,
           explain: 'Both deficiencies trap methionine synthase, so homocysteine rises in both. Only B12 deficiency blocks the mutase, so methylmalonic acid is the discriminating test.' }

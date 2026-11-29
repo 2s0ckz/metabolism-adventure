@@ -42,7 +42,8 @@ export class MissionManager {
       const s = this.statusOf(m);
       const unlocked = this.isUnlocked(m);
       const p = progress.get(m.id);
-      const meta = p ? `Best: ${p.best.wrongTurns} wrong turn${p.best.wrongTurns === 1 ? '' : 's'}, ${fmtTime(p.best.timeSec)} · last ${new Date(p.last).toLocaleDateString()}` :
+      const meta = p ? (m.type === 'clinical' ? `Last run: ${p.lastRun?.correct ?? 0}/${p.lastRun?.total ?? 0} questions, ${fmtTime(p.lastRun?.timeSec ?? p.best.timeSec)} · ${new Date(p.last).toLocaleDateString()}` :
+        `Best: ${p.best.wrongTurns} wrong turn${p.best.wrongTurns === 1 ? '' : 's'}, ${fmtTime(p.best.timeSec)} · last ${new Date(p.last).toLocaleDateString()}`) :
         (unlocked ? '' : `Unlocks after “${MISSIONS.find((x) => x.id === m.unlockAfter)?.title}”`);
       return `<div class="mission-item ${unlocked ? '' : 'locked'}">
         <div class="mi-title">${m.type === 'clinical' ? '<span class="badge clinical">Clinical</span> ' : ''}${m.title}</div>
@@ -75,26 +76,28 @@ export class MissionManager {
     const blocked = new Set(def ? def.blocks : []);
     this.world.setBlocked(blocked);
 
+    const clinical = mission.type === 'clinical';
     this.active = {
       mission, blocked, current: mission.start, visited: [mission.start], visitedSet: new Set([mission.start]),
       wrongTurns: 0, startTime: performance.now(), doneReactions: new Set(), checkpointIndex: 0, correct: 0, total: 0,
-      log: [], phase: 'pickup', halves: null
+      log: [], phase: clinical ? 'investigate' : 'pickup', halves: null
     };
-    // every mission starts with a molecule on a pad: a delivery job or a patient sample to trace
+    // a delivery starts with a molecule on a pad; a clinical case has no sample: you walk the map as the investigator
     this.cargo.clear();
-    const pad = this.cargo.spawnAt(mission.start, mission.start);
+    const pad = clinical ? null : this.cargo.spawnAt(mission.start, mission.start);
     if (mission.type === 'delivery') this.cargo.showDropoff(mission.target, mission.target);
     const p = NODE_POSITIONS[mission.start];
     this.hud.flashFade(() => {
-      // spawn on the ring a couple of steps south of the pad, looking at it
+      // spawn on the ring a couple of steps south of the centre, looking at the pad (or toward the first checkpoint)
       const x = p.x + WORLD.plazaInner + 0.9, z = p.z + 2.2;
       this.player.teleport(x, z);
-      if (this.rig) { this.rig.yaw = Math.atan2(-(pad.group.position.x - x), -(pad.group.position.z - z)); this.rig.pitch = -0.12; }
+      const look = pad ? pad.group.position : NODE_POSITIONS[mission.checkpoints?.[0]?.at] || p;
+      if (this.rig) { this.rig.yaw = Math.atan2(-(look.x - x), -(look.z - z)); this.rig.pitch = pad ? -0.12 : 0; }
       this.insideNode = mission.start;
     });
     await showDialog(`<h2>${mission.title}</h2><p>${mission.intro}</p>` +
       (mission.type === 'delivery' ? `<p class="muted small">Start: <b>${nodeById[mission.start].name}</b> · Destination: <b>${nodeById[mission.target].name}</b>${mission.requiredReactions ? ` · Must use: ${mission.requiredReactions.map((r) => reactionById[r].enzyme).join(', ')}` : ''}</p><p class="small">Pick the molecule up from the glowing pad (<kbd>E</kbd>), walk it along the enzyme roads (each enzyme transforms what you carry), and set it down on the delivery pad at the destination.</p>` :
-        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p><p class="small">Pick up the patient's <b>${nodeById[mission.start].name}</b> sample (<kbd>E</kbd>) and carry it through the valley. Working enzymes transform it; a closed road leaves it untouched.</p>`),
+        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p><p class="small">You are the investigator, not a molecule: follow the beacon from checkpoint to checkpoint, read the barricade, and look at what piles up behind it and what runs dry beyond it. A barricade is solid; jump it with <kbd>Space</kbd>.</p>`),
       [{ label: 'Go', value: true }]);
     this.sound.play('start');
     this.player.emote('Wave');
@@ -131,7 +134,7 @@ export class MissionManager {
 
   missionInteraction() {
     const a = this.active;
-    if (!a || !this.cargo) return null;
+    if (!a || !this.cargo || a.mission.type === 'clinical') return null;
     const p = this.player.position;
     if (a.phase === 'pickup' || a.phase === 'choose' || a.phase === 'fetch') {
       const pad = this.cargo.nearestPad(p);
@@ -238,7 +241,8 @@ export class MissionManager {
     }
     if (this.active) {
       const t = (performance.now() - this.active.startTime) / 1000;
-      this.hud.setStats(`Time ${fmtTime(t)} · Wrong turns ${this.active.wrongTurns}`);
+      const a = this.active;
+      this.hud.setStats(a.mission.type === 'clinical' ? `Time ${fmtTime(t)} · Checkpoints ${a.checkpointIndex}/${a.mission.checkpoints.length}` : `Time ${fmtTime(t)} · Wrong turns ${a.wrongTurns}`);
     }
     const it = this.interaction();
     this.hud.setPrompt(it ? it.label : null);
@@ -430,37 +434,16 @@ export class MissionManager {
   }
 
   // ------------------------------------------------------------ clinical
+  /**
+   * The investigator walks the map without a sample: nothing happens on the
+   * roads, each checkpoint opens when its plaza is reached in order.
+   */
   async arriveClinical(nodeId) {
     const a = this.active;
-    if (this.arriveEmptyHanded(nodeId)) return;
-    const nextCp = a.mission.checkpoints[a.checkpointIndex];
-    const allowedCrossing = nextCp && nextCp.crossBarrier && nextCp.at === nodeId;
+    if (a.phase === 'done') return;
     if (nodeId !== a.current) {
-      const move = explainMove(a.current, nodeId, a.blocked);
-      const held = this.cargo.heldId;
-      if (!move.ok && !allowedCrossing) {
-        a.wrongTurns++;
-        this.sound.play(move.reason === 'blocked' ? 'blocked' : 'wrong');
-        this.hud.toast(`<b>${move.reason === 'blocked' ? 'Road closed.' : 'Wrong turn.'}</b> ${move.message}<br><span class="muted small">Your ${nodeById[held].name} sample is unchanged.</span>`, 'bad', 6000);
-      } else if (!move.ok && allowedCrossing) {
-        // over the barricade with the sample untouched: the missing enzyme never acted on it
-        this.sound.play('blocked');
-        this.hud.toast(`You climb over the barricade still holding <b>${nodeById[held].name}</b>: with the enzyme missing, nothing here can turn it into ${nodeById[nodeId].name}.`, 'info', 7000);
-      } else {
-        const edge = move.edges[0];
-        a.doneReactions.add(edge.id);
-        const eff = this.roadEffect(edge, a.current, nodeId);
-        if (eff.kind === 'transform') {
-          // a working enzyme acts on the sample (the aldolase roads just take the sample's own half along)
-          this.cargo.transformTo(nodeId);
-          this.sound.play('transform');
-          const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
-          this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[eff.substrate].name} sample into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
-        } else {
-          this.hud.toast(`Your ${nodeById[held].name} sample rides along the ${edge.enzyme} road unchanged: it works on ${nodeById[eff.substrate].name}.`, 'info', 4000);
-        }
-      }
       a.current = nodeId;
+      a.visited.push(nodeId);
       a.visitedSet.add(nodeId);
     }
     const cp = a.mission.checkpoints[a.checkpointIndex];
@@ -474,6 +457,7 @@ export class MissionManager {
     a.total++;
     if (r.correct) a.correct++;
     if (a.checkpointIndex >= a.mission.checkpoints.length) {
+      a.phase = 'done';
       await this.completeClinical();
     } else {
       this.refreshGuidance();
@@ -501,7 +485,7 @@ export class MissionManager {
       <h3>Clinical findings</h3><ul>${d.findings.map((t) => `<li>${t}</li>`).join('')}</ul>
       <div class="stat-grid"><div class="stat"><div class="v">${a.correct}/${a.total}</div><div class="l">questions</div></div>
       <div class="stat"><div class="v">${fmtTime(timeSec)}</div><div class="l">time</div></div>
-      <div class="stat"><div class="v">${a.wrongTurns}</div><div class="l">closed roads hit</div></div></div>
+      <div class="stat"><div class="v">${a.visitedSet.size}</div><div class="l">plazas visited</div></div></div>
       ${next ? `<p>Next up: <b>${next.title}</b>.</p>` : ''}`, [{ label: 'Close case', value: true }]);
     this.cleanup();
     this.updateHud();
@@ -534,8 +518,9 @@ export class MissionManager {
       });
     } else {
       const route = m.checkpoints.map((cp, i) => ({ label: cp.title, state: i < a.checkpointIndex ? 'done' : i === a.checkpointIndex ? 'current' : undefined }));
-      const objective = a.phase === 'pickup' ? `Pick up the patient's <b>${nodeById[m.start].name}</b> sample from the glowing pad.` :
-        `Sample: <b>${nodeById[this.cargo?.heldId || a.current].name}</b> · follow the beacon to <b>${nodeById[m.checkpoints[a.checkpointIndex]?.at || m.start].name}</b>.`;
+      const cp = m.checkpoints[a.checkpointIndex];
+      const closed = [...a.blocked].map((r) => reactionById[r].enzyme).join(', ');
+      const objective = cp ? `Follow the beacon to <b>${nodeById[cp.at].name}</b>.<br><span class="small">Roads closed: ${closed}. Jump a barricade with <kbd>Space</kbd>.</span>` : 'Case closed.';
       this.hud.setMission({ name: m.title, objective, route, showAbandon: true });
     }
   }

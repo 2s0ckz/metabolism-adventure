@@ -271,6 +271,12 @@ class SoundEngine {
         [392, 523, 659].forEach((f, i) => this.tone({ freq: f, type: 'triangle', attack: 0.01 + i * 0.1, hold: 0.1, release: 0.6, peak: 0.13 }));
         break;
       case 'hint': this.tone({ freq: 1047, type: 'sine', hold: 0.04, release: 0.5, peak: 0.1 }); this.tone({ freq: 1319, type: 'sine', attack: 0.12, hold: 0.04, release: 0.5, peak: 0.08 }); break;
+      case 'jump':
+        this.tone({ freq: 300, type: 'triangle', hold: 0.04, release: 0.18, peak: 0.1, slideTo: 520, slideTime: 0.14, filter: { freq: 1800 } });
+        break;
+      case 'land':
+        this.tone({ freq: 160, type: 'triangle', hold: 0.03, release: 0.12, peak: 0.09, filter: { freq: 700 } });
+        break;
       case 'pickup':
         this.tone({ freq: 440, type: 'triangle', hold: 0.05, release: 0.25, peak: 0.14, slideTo: 880, slideTime: 0.12 });
         this.tone({ freq: 1320, type: 'sine', attack: 0.1, hold: 0.05, release: 0.4, peak: 0.08 });

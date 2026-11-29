@@ -49,21 +49,38 @@ assetProgress.listeners.push((p) => { loadingText.textContent = `Loading photosc
 await world.init();
 const hud = new HUD();
 
-// movement stays on the network, and one-way roads cannot be walked against their arrow
-let oneWayToastAt = -1e9;
-const player = new Player(scene, WORLD.spawn, world.terrain, (x, z, px, pz) => {
-  const c = world.clampToNetwork(x, z);
-  if (px === undefined) return c;
-  const o = world.oneWayCheck(px, pz, c.x, c.z);
-  if (!o.blockedBy) return c;
-  if (performance.now() - oneWayToastAt > 5000) {
-    oneWayToastAt = performance.now();
-    const r = o.blockedBy.data;
-    sound.play('blocked');
-    hud.toast(`<b>One-way road.</b> ${r.enzyme} is irreversible: it only runs ${nodeById[r.from].abbr} → ${nodeById[r.to].abbr}.${r.bypassOf ? '' : ' The cell needs a bypass enzyme to come back this way.'}`, 'bad', 5000);
+// movement stays on the network, one-way roads cannot be walked against their arrow, and a
+// road-closed barricade is solid unless you jump it
+let oneWayToastAt = -1e9, barrierToastAt = -1e9;
+let onRoad = null;    // the road strip the explorer was last on (keeps you on your own walkway at a bridge)
+const player = new Player(scene, WORLD.spawn, world.terrain, (x, z, px, pz, airY = 0) => {
+  let c = world.clampToNetwork(x, z, onRoad);
+  if (px !== undefined) {
+    const o = world.oneWayCheck(px, pz, c.x, c.z);
+    if (o.blockedBy) {
+      if (performance.now() - oneWayToastAt > 5000) {
+        oneWayToastAt = performance.now();
+        const r = o.blockedBy.data;
+        sound.play('blocked');
+        hud.toast(`<b>One-way road.</b> ${r.enzyme} is irreversible: it only runs ${nodeById[r.from].abbr} → ${nodeById[r.to].abbr}.${r.bypassOf ? '' : ' The cell needs a bypass enzyme to come back this way.'}`, 'bad', 5000);
+      }
+      c = world.clampToNetwork(o.x, o.z, onRoad);
+    }
+    const b = world.barrierCheck(px, pz, c.x, c.z, airY);
+    if (b.blockedBy) {
+      if (performance.now() - barrierToastAt > 4000) {
+        barrierToastAt = performance.now();
+        sound.play('blocked');
+        hud.toast(`<b>Road closed.</b> ${b.blockedBy.data.enzyme} is out of action and nothing passes here.<br><span class="small">Jump the barricade (<kbd>Space</kbd>) to see what lies beyond it.</span>`, 'bad', 4500);
+      }
+      c = world.clampToNetwork(b.x, b.z, onRoad);
+    }
   }
-  return world.clampToNetwork(o.x, o.z);
+  onRoad = c.onEdge || null;
+  return c;
 });
+player.liftAt = (x, z) => world.bridgeLift(x, z, onRoad);
+player.onLand = () => sound.play('land');
 player.setFirstPerson(true);
 const rig = new CameraRig(camera);
 const input = new Input(renderer.domElement, { joystick: document.getElementById('joystick') });
@@ -116,6 +133,10 @@ document.getElementById('tb-inspect').addEventListener('click', () => { sound.st
 document.getElementById('tb-map').addEventListener('click', () => { hud.toggleMinimap(); minimap.visible = !minimap.visible; });
 document.getElementById('tb-missions').addEventListener('click', () => { sound.start(); missions.openBoard(); });
 document.getElementById('tb-hint').addEventListener('click', () => missions.hint());
+const jump = () => { if (!input.suspended && player.jump()) sound.play('jump'); };
+const tbJump = document.getElementById('tb-jump');
+tbJump.addEventListener('touchstart', (e) => { e.preventDefault(); sound.start(); jump(); }, { passive: false });
+tbJump.addEventListener('click', () => { sound.start(); jump(); });
 // long-press the map button to reveal the sound / graphics settings on touch devices
 let mapPress = null;
 document.getElementById('tb-map').addEventListener('touchstart', () => { mapPress = setTimeout(() => document.getElementById('settings-bar').classList.toggle('open'), 600); }, { passive: true });
@@ -128,6 +149,7 @@ input.on('keydown', (k) => {
   else if (k === 'tab') missions.openBoard();
   else if (k === 'h') missions.hint();
   else if (k === 'e') inspectNearby();
+  else if (k === ' ') jump();
   else if (k === 't') { sound.toggle(); refreshSettingsUI(); }
   else if (k === 'q') { postfx.cycleQuality(); refreshSettingsUI(); hud.toast(`Graphics quality: <b>${postfx.quality}</b>`, 'info', 2000); }
   else if (k === 'escape') hud.hideInspect();

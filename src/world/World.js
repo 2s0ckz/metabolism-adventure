@@ -6,6 +6,7 @@ import { makeLabel } from './labels.js';
 import { buildLandmark, buildGate, structureMaterials } from './landmarks.js';
 import { citrusMaterials } from './materials.js';
 import { mergeColored, PALETTE } from './stylized.js';
+import { buildMolecule } from './molecules.js';
 import { Terrain, distToSegment } from './terrain.js';
 import { buildLake } from './water.js';
 import { buildVegetation } from './vegetation.js';
@@ -18,6 +19,15 @@ const PATHWAY_COLORS = {
 };
 const HIGHLIGHT = 0xffcc4d;
 const NEXT = 0x5ee0c1;
+const BARRIER_TOP = 1.0;      // feet must be this high above the planks to clear a road-closed barricade
+const BRIDGE_RISE = 2.7;      // how far a flyover walkway climbs above the walkway it crosses
+const BRIDGE_HALF = 10;       // half-length of the ramp up to and down from the crossing
+
+/** Smooth bump profile, 1 at the centre, 0 with zero slope at ±half. */
+function bump(d, half) {
+  const u = Math.max(0, 1 - Math.abs(d) / half);
+  return u * u * (3 - 2 * u);
+}
 
 /**
  * Plazas you can walk into but never out of once one-way roads are enforced:
@@ -150,17 +160,12 @@ export class World {
             end: roadLen / 2 - (Math.min(toClear[side], len / 2) - plankStart)
           };
         }
-        // where another walkway crosses this one, each side's rail stops exactly where it meets the other walkway's
-        // rails: on side s (rail at lateral offset dA) those meeting points lie along the planks at
-        // t = (s·dA·bz ± dB) / bx from the crossing (plank-local z is distance from node a minus len/2)
-        const dA = width / 2 + 0.28;
-        for (const side of [-1, 1]) {
-          rails[side].gaps = (this.crossings.byRoad.get(r.id) || []).map((c) => ({
-            z: c.t - len / 2 + (side * dA * c.bz) / c.bx,
-            half: Math.abs(c.dB / c.bx)
-          }));
-        }
-        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, roadLen, { rails }), roadMat);
+        // where another walkway crosses this one, one of the two climbs over the other on a little bridge:
+        // the flyover's planks and rails rise in a smooth hump centred on the crossing, the lower walkway runs
+        // straight underneath, and both keep their railings unbroken
+        const crossings = this.crossings.byRoad.get(r.id) || [];
+        const bumps = crossings.filter((c) => c.over).map((c) => ({ z: c.t - len / 2, h: BRIDGE_RISE, half: BRIDGE_HALF, legAt: c.radius + 1.0 }));
+        road = new THREE.Mesh(this.walkwayGeometry(width, roadLen, roadLen, { rails, bumps }), roadMat);
         road.castShadow = true;
       } else {
         color = PATHWAY_COLORS[r.pathway] ?? 0xdddddd;
@@ -187,6 +192,10 @@ export class World {
         }
       }
 
+      // the flyover's hump, as a function of distance along the road from node a (for things placed on the planks)
+      const bridges = walkway ? (this.crossings.byRoad.get(r.id) || []).filter((c) => c.over).map((c) => ({ t: c.t, h: BRIDGE_RISE, half: BRIDGE_HALF })) : [];
+      const liftAt = (t) => bridges.reduce((s, b) => s + b.h * bump(t - b.t, b.half), 0);
+
       // painted direction markers
       const arrows = [];
       const arrowMat = new THREE.MeshStandardMaterial({ color: 0xbfb6a4, roughness: 0.95 });
@@ -197,7 +206,7 @@ export class World {
         const pos = a.clone().add(dir.clone().multiplyScalar(WORLD.plazaRadius * 1.2 + usable * t)).add(offset);
         const arrow = this.makeArrow(arrowMat, r.reversible);
         arrow.position.copy(pos);
-        arrow.position.y = 0.19;
+        arrow.position.y = 0.19 + liftAt(WORLD.plazaRadius * 1.2 + usable * t);
         arrow.rotation.y = yaw;
         group.add(arrow);
         arrows.push(arrow);
@@ -211,17 +220,19 @@ export class World {
         fontSize: 34, scale: 0.0075, maxWidth: 700, sub: subBits.join(' · ') || undefined,
         bg: 'rgba(28, 32, 40, 0.84)', border: r.reversible ? 'rgba(94,224,193,0.9)' : 'rgba(255,140,140,0.9)', color: '#fff'
       });
+      const midLift = liftAt(len / 2);
       sign.position.copy(mid).add(right.clone().multiplyScalar(width / 2 + 1.7));
-      sign.position.y = 2.5;
+      sign.position.y = 2.5 + midLift;
       group.add(sign);
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.3, 0.16), M.planksDark);
       post.position.copy(sign.position);
-      post.position.y = 1.15;
+      post.position.y = 1.15 + midLift;
       post.castShadow = true;
       group.add(post);
 
       const barrier = this.makeBarrier(r.enzyme);
       barrier.position.copy(mid);
+      barrier.position.y = midLift;
       barrier.rotation.y = yaw;
       barrier.visible = false;
       group.add(barrier);
@@ -236,10 +247,44 @@ export class World {
       }
 
       this.scene.add(group);
-      this.edges.set(r.id, { data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width });
+      this.edges.set(r.id, {
+        data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width, mid, midLift,
+        bridges, underpasses: walkway ? (this.crossings.byRoad.get(r.id) || []).filter((c) => !c.over).map((c) => ({ t: c.t, half: c.radius })) : [],
+        pile: null
+      });
     }
-    // where two walkways cross, the planks simply run over each other; only the railings give way (gaps above)
     for (const c of this.crossings.points) this.obstacles.push({ x: c.x, z: c.z, r: c.radius + 1 });
+  }
+
+  /** Metres the walking surface is raised at (x, z): the hump of a flyover, counted only on the flyover's own road. */
+  bridgeLift(x, z, roadId) {
+    const e = roadId ? this.edges.get(roadId) : null;
+    if (!e || !e.bridges.length) return 0;
+    const t = (x - e.a.x - e.offset.x) * e.dir.x + (z - e.a.z - e.offset.z) * e.dir.z;
+    return e.bridges.reduce((s, b) => s + b.h * bump(t - b.t, b.half), 0);
+  }
+
+  /**
+   * Road-closed barricades are solid: a step that would carry the explorer
+   * through one (the plane across the road at its midpoint) is stopped on the
+   * near side, unless the feet are already above the barricade (a jump).
+   */
+  barrierCheck(px, pz, nx, nz, airY = 0) {
+    if (airY >= BARRIER_TOP) return { x: nx, z: nz };
+    for (const id of this.blocked) {
+      const e = this.edges.get(id);
+      if (!e) continue;
+      const sP = (px - e.mid.x) * e.dir.x + (pz - e.mid.z) * e.dir.z;
+      const sN = (nx - e.mid.x) * e.dir.x + (nz - e.mid.z) * e.dir.z;
+      const lat = Math.abs(-(nx - e.mid.x) * e.dir.z + (nz - e.mid.z) * e.dir.x);
+      if (lat > e.width / 2 + 0.6) continue;
+      const crosses = (sP < 0) !== (sN < 0) || Math.abs(sN) < 0.45;
+      if (!crosses) continue;
+      const sideSign = sP < 0 ? -1 : 1;
+      const keep = sideSign * Math.max(0.45, Math.abs(sP));
+      return { x: nx + e.dir.x * (keep - sN), z: nz + e.dir.z * (keep - sN), blockedBy: e };
+    }
+    return { x: nx, z: nz };
   }
 
   /**
@@ -247,7 +292,7 @@ export class World {
    * pair of bearers underneath, and post-and-rail railings on both sides.
    * Built as one vertex-coloured geometry, centred, running along +z.
    */
-  walkwayGeometry(width, length, railLength = length, { railStart = null, railEnd = null, rails = null } = {}) {
+  walkwayGeometry(width, length, railLength = length, { railStart = null, railEnd = null, rails = null, bumps = [] } = {}) {
     const parts = [];
     const wood = [0xcfa36c, 0xc2955f, 0xd8ad78, 0xb98a56];
     const dark = PALETTE.woodDark;
@@ -300,6 +345,27 @@ export class World {
         parts.push({ geo: mid, color: dark });
       }
     }
+    // a flyover: planks, bearers, posts and rails all rise together in a smooth hump over the crossing, and a
+    // pair of trestle legs under the deck carry it (they stand on the lower walkway's verges, not its planks)
+    if (bumps.length) {
+      const rise = (z) => bumps.reduce((s, b) => s + b.h * bump(z - b.z, b.half), 0);
+      for (const b of bumps) {
+        for (const dz of [-(b.legAt || 4.5), b.legAt || 4.5]) for (const x of [-width / 2 + 0.3, width / 2 - 0.3]) {
+          const h = rise(b.z + dz) - 0.2;
+          if (h < 0.4) continue;
+          const leg = new THREE.BoxGeometry(0.2, h, 0.2);
+          leg.translate(x, -0.3 - h / 2, b.z + dz);
+          parts.push({ geo: leg, color: dark });
+        }
+      }
+      const merged = mergeColored(parts);
+      const pos = merged.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + rise(pos.getZ(i)));
+      pos.needsUpdate = true;
+      merged.computeVertexNormals();
+      merged.computeBoundingSphere();
+      return merged;
+    }
     return mergeColored(parts);
   }
 
@@ -308,9 +374,10 @@ export class World {
    * such pair: PEPCK over PDH just past the cliff). For each crossing, the
    * point, and for each of the two roads: the distance along it to the crossing
    * (t), the other road's direction in this road's local frame (bx across,
-   * bz along) and the other road's rail offset (dB), from which each side's rail
-   * gap is cut so it ends exactly where it meets the other walkway's rails.
-   * Returns { points: [{x,z,radius}], byRoad: Map(id -> [{ t, bx, bz, dB }]) }.
+   * bz along), the other road's rail offset (dB), the crossing's half-length
+   * along this road (radius) and whether this road is the one that goes over
+   * (the longer of the two becomes the flyover, a little bridge over the trunk).
+   * Returns { points: [{x,z,radius}], byRoad: Map(id -> [{ t, bx, bz, dB, radius, over }]) }.
    */
   walkwayCrossings() {
     const roads = REACTIONS.filter((r) => zoneAt(NODE_POSITIONS[r.from].x, NODE_POSITIONS[r.from].z) === 'cloud' || zoneAt(NODE_POSITIONS[r.to].x, NODE_POSITIONS[r.to].z) === 'cloud')
@@ -337,13 +404,15 @@ export class World {
         return { bx: vx * uz - vz * ux, bz: vx * ux + vz * uz };
       };
       const P = { dx: d1x, dz: d1z, l: l1 }, Q = { dx: d2x, dz: d2z, l: l2 };
+      const radius = (p.w / 2 + q.w / 2 + 0.56) / sin;
+      const overRoad = l1 >= l2 ? p : q;    // the longer road (the bypass) flies over the shorter trunk
       const add = (road, tt, len, other, otherW) => {
         if (!byRoad.has(road.r.id)) byRoad.set(road.r.id, []);
-        byRoad.get(road.r.id).push({ t: tt * len, ...local(road === p ? P : Q, other), dB: otherW / 2 + 0.28 });
+        byRoad.get(road.r.id).push({ t: tt * len, ...local(road === p ? P : Q, other), dB: otherW / 2 + 0.28, radius, over: road === overRoad });
       };
       add(p, t, l1, Q, q.w);
       add(q, u, l2, P, p.w);
-      points.push({ x, z, radius: (p.w / 2 + q.w / 2 + 0.56) / sin });
+      points.push({ x, z, radius });
     }
     return { points, byRoad };
   }
@@ -690,8 +759,36 @@ export class World {
     for (const [id, e] of this.edges) {
       const on = this.blocked.has(id);
       e.barrier.visible = on;
+      if (on && !e.pile) { e.pile = this.makePile(e); e.group.add(e.pile); }
+      if (e.pile) e.pile.visible = on;
       e.roadMat.color.setHex(on ? 0x8a5a5a : e.baseColor);
     }
+  }
+
+  /**
+   * What accumulates behind a closed road: a heap of the substrate's molecules
+   * on the planks just before the barricade, with a label. The substrate is the
+   * reaction's `from` node (every closable road is irreversible).
+   */
+  makePile(e) {
+    const g = new THREE.Group();
+    const m = nodeById[e.data.from];
+    const spots = [[0, 0, 0], [0.9, 0.5, 0], [-0.8, 0.7, 0.05], [0.3, -0.9, 0], [-0.4, -0.3, 0.55], [0.5, 0.4, 0.6], [-0.9, -0.8, 0], [0.1, 1.1, 0], [1.1, -0.4, 0.05], [-1.2, 0.1, 0]];
+    const lateralMax = e.width / 2 - 0.35;
+    spots.forEach(([lx, lz, ly], i) => {
+      const mol = buildMolecule(m.smiles || 'CCO', { seed: i + 3, height: 0.85 });
+      mol.position.set(THREE.MathUtils.clamp(lx, -lateralMax, lateralMax), ly, lz);
+      mol.rotation.set(0, i * 1.7, 0);
+      g.add(mol);
+    });
+    const label = makeLabel(`${m.name} piling up`, { fontSize: 28, scale: 0.006, sub: 'nothing can act on it: the enzyme beyond is out', bg: 'rgba(120, 60, 20, 0.88)', border: '#ffd6a0', color: '#fff', subColor: '#ffe6c6' });
+    label.position.y = 1.7;
+    g.add(label);
+    // on the road, 4.5 m before the barricade on the substrate's side
+    g.position.copy(e.mid).addScaledVector(e.dir, -4.5);
+    g.position.y = 0.16 + e.midLift;
+    g.rotation.y = e.yaw;
+    return g;
   }
 
   setRoute(edgeIds, nextEdgeId) {
@@ -747,10 +844,24 @@ export class World {
    * Project a point onto the walkable network (plaza rings and road strips).
    * Plazas are roundabouts: the landmark in the middle is kept clear.
    */
-  clampToNetwork(x, z) {
+  clampToNetwork(x, z, prefer = null) {
     let best = null, bestD = Infinity;
     const plazaR = WORLD.plazaRadius + 0.2;
     const inner = WORLD.plazaInner;
+    // at a bridge the two walkways are at different heights: whoever is on either of them inside the crossing
+    // zone stays on it (held between its own rails) rather than stepping across to the other
+    const pe = prefer ? this.edges.get(prefer) : null;
+    if (pe && (pe.bridges.length || pe.underpasses.length)) {
+      const ax = pe.a.x + pe.offset.x, az = pe.a.z + pe.offset.z;
+      const t = (x - ax) * pe.dir.x + (z - az) * pe.dir.z;
+      const lat = -(x - ax) * pe.dir.z + (z - az) * pe.dir.x;
+      const zones = [...pe.bridges.map((b) => ({ t: b.t, half: b.half })), ...pe.underpasses];
+      if (zones.some((zn) => Math.abs(t - zn.t) < zn.half) && Math.abs(lat) < pe.width / 2 + 2.5) {
+        const half = pe.width / 2 + 0.15;
+        const l = THREE.MathUtils.clamp(lat, -half, half);
+        return { x: ax + pe.dir.x * t - pe.dir.z * l, z: az + pe.dir.z * t + pe.dir.x * l, onEdge: pe.data.id };
+      }
+    }
     for (const n of this.nodes.values()) {
       const dx = x - n.pos.x, dz = z - n.pos.z;
       const d = Math.hypot(dx, dz) || 1e-6;
@@ -832,8 +943,9 @@ export class World {
       const start = WORLD.plazaRadius, usable = e.len - WORLD.plazaRadius * 2;
       e.flow.forEach((d, i) => {
         const f = ((t * 0.35 + i / e.flow.length) % 1);
-        d.position.copy(e.a).add(e.dir.clone().multiplyScalar(start + usable * f)).add(e.offset);
-        d.position.y = 0.6 + Math.sin(f * Math.PI) * 0.4;
+        const along = start + usable * f;
+        d.position.copy(e.a).add(e.dir.clone().multiplyScalar(along)).add(e.offset);
+        d.position.y = 0.6 + Math.sin(f * Math.PI) * 0.4 + e.bridges.reduce((s, b) => s + b.h * bump(along - b.t, b.half), 0);
       });
     }
     for (const id of this.blocked) {

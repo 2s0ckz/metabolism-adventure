@@ -52,6 +52,7 @@ npm run check      # validates the biochemistry graph and mission definitions (n
 | --- | --- |
 | `W A S D` or arrow keys | Walk along the roads, relative to where you are looking |
 | `Shift` | Run |
+| `Space` | Jump (the only way past a road-closed barricade; a Jump button on touch) |
 | Look around | Drag the view with the mouse (dragging grabs the world, so drag right to turn left); or click the view once to capture the mouse and look freely (`Esc` releases it). On touch, dragging grabs the world in both axes: drag right to turn left, drag down to look up |
 | `E` | Inspect the nearest plaza (metabolite) or road (enzyme) |
 | `M` | Toggle the minimap |
@@ -118,8 +119,11 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   it up with `E` and it floats in your hands. Every enzyme road you walk transforms what you carry into the
   product (with a burst and a note of the cofactors in and out), so the molecule in your hands is always what
   you really have. On a delivery the destination shows a pad with a translucent ghost of the product due; set
-  it down there to finish. On a clinical case you carry the patient's sample: a working enzyme transforms it,
-  a closed road leaves it untouched (you reach Pyruvate Junction still holding PEP).
+  it down there to finish. (Clinical cases carry nothing: see below.)
+- **A flyover where walkways cross.** Where two plank walkways cross away from any deck (PEPCK over PDH just
+  past the cliff), the longer one climbs over the other on a little hump-backed bridge with trestle legs, both
+  keep their railings unbroken, and the explorer is held on whichever walkway they are on through the crossing
+  (`walkwayCrossings`, `bridgeLift` and the `prefer` argument of `clampToNetwork` in `src/world/World.js`).
 - **The aldolase split.** At the fructose-1,6-bisphosphate junction, “Split with aldolase” puts the two
   three-carbon fragments down on two pads, GAP beside the GAP road and DHAP beside the DHAP road. You choose
   which to carry; a fragment only accepts its own road (DHAP on the GAP road is a wrong turn), and the run
@@ -141,9 +145,12 @@ npm run check      # validates the biochemistry graph and mission definitions (n
      methylmalonyl-CoA mutase (B12): anaplerosis.
   10. *Nitrogen Leaves the Kingdom* – glutamate → aspartate: transamination off at α-KG, round the wheel,
       transamination back on at oxaloacetate.
-- **Clinical mysteries (4)**: a deficiency closes a road (barricade with a pulsing lamp); you carry the
-  patient's sample through the valley; investigation checkpoints with retrieval questions; a debrief listing
-  mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency*, *pyruvate kinase
+- **Clinical mysteries (4)**: a deficiency closes a road with a solid barricade (pulsing lamp, a heap of the
+  backed-up substrate piling up in front of it). You walk the map as the investigator, not as a molecule,
+  since in these conditions the substrate never gets past the missing enzyme: it accumulates and is diverted,
+  and whatever lies downstream arrives by other routes. Follow the beacon from checkpoint to checkpoint
+  (retrieval question at each), jump the barricade with `Space` to see what runs dry beyond it, and finish
+  with a debrief listing mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency*, *pyruvate kinase
   deficiency*, *arsenic poisoning* (both lipoic-acid enzymes, PDH and α-KG dehydrogenase, closed at once)
   and *vitamin B12 deficiency* (methylmalonyl-CoA mutase).
 - **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
