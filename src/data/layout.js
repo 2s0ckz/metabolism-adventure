@@ -93,6 +93,26 @@ export const REGION_PATCHES = [
   { region: 'tca', center: { x: 66, z: 200 }, radius: 62 }
 ];
 
+// Themed districts: inside each circle the candy flora gives way to the
+// district's own props, so a place looks like what its name says. Where two
+// overlap the smaller wins (the dairy sits inside the warehouse district's
+// circle). See src/world/districts.js for what each theme scatters.
+export const DISTRICTS = [
+  { theme: 'warehouse', center: { x: -58, z: -60 }, radius: 34 },   // Glycogen Warehouse District
+  { theme: 'garden',    center: { x: 72,  z: -28 }, radius: 48 },   // Pentose Phosphate Gardens
+  { theme: 'orchard',   center: { x: -46, z: -8 },  radius: 24 },   // fructose end of Orchard and Dairy Lane
+  { theme: 'dairy',     center: { x: -52, z: -94 }, radius: 24 }    // galactose end of Orchard and Dairy Lane
+];
+
+/** The theme of the district at a point, or null in open candy country. */
+export function districtAt(x, z) {
+  let best = null;
+  for (const d of DISTRICTS) {
+    if (Math.hypot(x - d.center.x, z - d.center.z) < d.radius && (!best || d.radius < best.radius)) best = d;
+  }
+  return best ? best.theme : null;
+}
+
 export const WORLD = {
   size: 560,           // ground plane size
   plazaRadius: 5.2,    // radius of a metabolite plaza

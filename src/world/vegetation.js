@@ -3,14 +3,19 @@ import { mulberry32 } from './noise.js';
 import { WIND } from './assets.js';
 import { buildGrassField, buildFlowerField } from './grass.js';
 import { PALETTE, treeGeometry, rockGeometry, shrubGeometry, lollipopGeometry, gumdropGeometry, candyCaneGeometry, iceCreamConeGeometry, citrusHalfGeometry, cloudPuffGeometry, cloudMaterial, InstancedField, vegetationMaterial } from './stylized.js';
+import { districtAt } from '../data/layout.js';
+import { buildDistricts } from './districts.js';
 
 /**
  * The stylised flora, chosen by zone. Glycolysis Valley is candy country: the
  * pastel meadow trees are joined by lollipop trees, cotton-candy trees and
  * gumdrop shrubs, with candy canes jutting out of the grass and upside-down
- * ice-cream cones standing in the meadow. The Citric Acid Roundabout, beyond
- * the cliff, is a sea of golden-hour cloud with nothing on it but the plank
- * walkways and the odd giant citrus slice. Placement is deterministic.
+ * ice-cream cones standing in the meadow. Inside a themed district (the
+ * warehouse district, the pentose gardens, the orchard and the dairy) the
+ * candy stays out and the district's own props take over (districts.js). The
+ * Citric Acid Roundabout, beyond the cliff, is a sea of golden-hour cloud with
+ * nothing on it but the plank walkways and the odd giant citrus slice.
+ * Placement is deterministic.
  */
 export async function buildVegetation(scene, renderer, terrain, isClear, { sunDirection, bounds = 250, zoneAt = () => 'valley' } = {}) {
   const rng = mulberry32(99);
@@ -24,30 +29,22 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
   const tiers = { medium: [], high: [] };
   const spot = (spread = 1) => ({ x: (rng() * 2 - 1) * bounds * spread, z: (rng() * 2 - 1) * bounds * spread + 40 });
 
-  // ---- grass and flowers ------------------------------------------------------------------
-  // only on flat valley ground: on the cliff face the analytic height and the coarser terrain mesh
-  // disagree by metres, so anything seated there floats or sinks
-  const isMeadow = (x, z, margin) => isClear(x, z, margin) && onGround(x, z) && terrain.chasmAt(x, z) < 0.01;
-  const grass = buildGrassField({ terrain, isClear: isMeadow, sunDirection, budget: 230000 });
-  group.add(grass.group);
-  updaters.push((t, dt, cam) => grass.update(t, dt, cam));
-  const flowers = buildFlowerField({ terrain, isClear: isMeadow, count: 7000 });
-  group.add(flowers);
-  tiers.medium.push(flowers);
-
   // ---- trees: meadow species plus candy species, instanced ---------------------------------------
   const species = [];
   let seed = 100;
   for (const leaf of PALETTE.leaf) species.push({ geo: treeGeometry('round', seed++, leaf, rng() < 0.3 ? PALETTE.leafAccent[Math.floor(rng() * PALETTE.leafAccent.length)] : null), h: [8, 12], w: 1.0 });
   for (const leaf of PALETTE.leaf.slice(0, 3)) species.push({ geo: treeGeometry('tall', seed++, leaf), h: [11, 15], w: 0.5 });
   for (const leaf of PALETTE.conifer) species.push({ geo: treeGeometry('conifer', seed++, leaf), h: [9, 14], w: 0.8 });
-  for (const acc of PALETTE.leafAccent) species.push({ geo: treeGeometry('round', seed++, acc), h: [7, 11], w: 0.35 });
+  for (const acc of PALETTE.leafAccent) species.push({ geo: treeGeometry('round', seed++, acc), h: [7, 11], w: 0.35, flowering: true });
   // candy: cotton-candy trees (pink and blue fluff on pale sticks) and lollipop trees
-  for (const c of [PALETTE.cottonPink, PALETTE.cottonBlue, PALETTE.cottonPink]) species.push({ geo: treeGeometry('round', seed++, c, null, { trunkColor: PALETTE.cottonStick, straight: true }), h: [7, 10], w: 0.45 });
-  for (const [i, c] of PALETTE.candy.entries()) species.push({ geo: lollipopGeometry(seed++, c, i % 2 ? PALETTE.candyWhite : PALETTE.candy[(i + 2) % PALETTE.candy.length]), h: [6, 9], w: 0.3, lollipop: true });
+  for (const c of [PALETTE.cottonPink, PALETTE.cottonBlue, PALETTE.cottonPink]) species.push({ geo: treeGeometry('round', seed++, c, null, { trunkColor: PALETTE.cottonStick, straight: true }), h: [7, 10], w: 0.45, candy: true });
+  for (const [i, c] of PALETTE.candy.entries()) species.push({ geo: lollipopGeometry(seed++, c, i % 2 ? PALETTE.candyWhite : PALETTE.candy[(i + 2) % PALETTE.candy.length]), h: [6, 9], w: 0.3, lollipop: true, candy: true });
   const fields = species.map((s) => ({ ...s, field: new InstancedField(s.geo, 220) }));
   const totalW = fields.reduce((a, f) => a + f.w, 0);
   const pick = () => { let r = rng() * totalW; for (const f of fields) { r -= f.w; if (r <= 0) return f; } return fields[0]; };
+  const pickWhere = (test) => { for (let i = 0; i < 12; i++) { const f = pick(); if (test(f)) return f; } return fields[0]; };
+  // how thickly the ordinary trees grow inside each themed district (the district adds its own)
+  const treeShare = { warehouse: 0.12, garden: 0.55, orchard: 0.2, dairy: 0.4 };
   const treePts = [];
   let n = 0, tries = 0;
   while (n < 520 && tries < 11000) {
@@ -59,10 +56,14 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
     if (treePts.some((p) => Math.hypot(p.x - x, p.z - z) < 5.5)) continue;
     const near = terrain.distToNetwork(x, z);
     if (near < 28 && rng() < 0.5) continue;        // open meadow along the paths, woods beyond
+    const district = districtAt(x, z);
+    if (district && rng() > treeShare[district]) continue;
     treePts.push({ x, z, y, near });
     let f = pick();
     if (y > 14 && rng() < 0.6) f = fields.find((q) => q.h[0] === 9) || f;     // conifers on the heights
     if (f.lollipop && near > 40) f = pick();                                   // lollipops stay near the paths
+    if (district === 'garden') f = pickWhere((q) => q.flowering || !q.candy);  // the gardens flower; no candy in any district
+    else if (district) f = pickWhere((q) => !q.candy);
     f.field.add(x, y - 0.1, z, f.h[0] + rng() * (f.h[1] - f.h[0]), rng() * Math.PI * 2, f.lollipop ? 0 : (rng() - 0.5) * 0.06);
     n++;
   }
@@ -96,7 +97,9 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
     if (!onGround(x, z) || inLake(x, z) || !isClear(x, z, 1.8)) continue;
     const y = terrain.heightAt(x, z);
     if (y > 30 || y < -3) continue;
-    if (rng() < 0.4) gumFields[s % gumFields.length].add(x, y - 0.03, z, 1.0 + rng() * 1.3, rng() * Math.PI * 2);
+    const district = districtAt(x, z);
+    if (district === 'warehouse' && rng() < 0.85) continue;      // a yard, not a meadow
+    if (!district && rng() < 0.4) gumFields[s % gumFields.length].add(x, y - 0.03, z, 1.0 + rng() * 1.3, rng() * Math.PI * 2);
     else shrubFields[s % shrubFields.length].add(x, y - 0.05, z, 0.9 + rng() * 1.4, rng() * Math.PI * 2);
     s++;
   }
@@ -109,7 +112,7 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
   while (cn < 300 && tries < 12000) {
     tries++;
     const { x, z } = spot(0.8);
-    if (!onGround(x, z) || inLake(x, z) || !isClear(x, z, 1.2)) continue;
+    if (!onGround(x, z) || inLake(x, z) || !isClear(x, z, 1.2) || districtAt(x, z)) continue;
     const near = terrain.distToNetwork(x, z);
     if (near < 4 || near > 55) continue;
     if (canePts.some((p) => Math.hypot(p.x - x, p.z - z) < 4)) continue;
@@ -129,7 +132,7 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
   while (ic < 60 && tries < 12000) {
     tries++;
     const { x, z } = spot(0.85);
-    if (!onGround(x, z) || inLake(x, z) || !isClear(x, z, 4)) continue;
+    if (!onGround(x, z) || inLake(x, z) || !isClear(x, z, 4) || districtAt(x, z)) continue;
     const near = terrain.distToNetwork(x, z);
     if (near < 7 || near > 70) continue;
     if (conePts.some((p) => Math.hypot(p.x - x, p.z - z) < 14) || treePts.some((p) => Math.hypot(p.x - x, p.z - z) < 5)) continue;
@@ -142,6 +145,24 @@ export async function buildVegetation(scene, renderer, terrain, isClear, { sunDi
     ic++;
   }
   for (const f of coneFields) group.add(f.finalize());
+
+  // ---- the themed districts: warehouse yard, gardens, orchard, dairy ----------------------------------------
+  const { clearings } = buildDistricts(group, { rng, terrain, isClear, onGround, inLake, treePts });
+
+  // ---- grass and flowers ------------------------------------------------------------------
+  // only on flat valley ground: on the cliff face the analytic height and the coarser terrain mesh
+  // disagree by metres, so anything seated there floats or sinks. The warehouse yard is mostly bare
+  // ground with grass only in patches, and corn fields and building footprints are left clear.
+  const yardPatch = (x, z) => Math.sin(x * 0.31 + 1.7) * Math.cos(z * 0.27) > 0.55;
+  const inClearing = (x, z) => clearings.some((c) => Math.hypot(c.x - x, c.z - z) < c.r);
+  const isMeadow = (x, z, margin) => isClear(x, z, margin) && onGround(x, z) && terrain.chasmAt(x, z) < 0.01
+    && (districtAt(x, z) !== 'warehouse' || yardPatch(x, z)) && !inClearing(x, z);
+  const grass = buildGrassField({ terrain, isClear: isMeadow, sunDirection, budget: 230000 });
+  group.add(grass.group);
+  updaters.push((t, dt, cam) => grass.update(t, dt, cam));
+  const flowers = buildFlowerField({ terrain, isClear: isMeadow, count: 7000 });
+  group.add(flowers);
+  tiers.medium.push(flowers);
 
   // ---- the sea of cloud beyond the cliff, with citrus slices resting on it -------------------------------
   if (terrain.cloudZone) {

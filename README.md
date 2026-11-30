@@ -77,6 +77,14 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   future worlds. Geography is fixed (`src/data/layout.js`). West of the valley, Orchard and Dairy Lane brings
   the other dietary sugars in: fructose through fructokinase and aldolase B to DHAP (below PFK-1), galactose
   through galactokinase and GALT to glucose-1-phosphate.
+- **Districts that look like their names.** Inside each themed circle (`DISTRICTS` in `src/data/layout.js`)
+  the candy flora stops and the district's own props take over (`src/world/districts.js`, all procedural,
+  flat-shaded and instanced): the Glycogen Warehouse District is a yard of steel sheds, shipping containers,
+  crate stacks, sacks on pallets and oil drums on mostly bare ground; the Pentose Phosphate Gardens have
+  greenhouses, raised flower beds, clipped topiary, white fences and flowering trees; the fructose end of
+  Orchard and Dairy Lane has rows of apple trees, fields of corn in rows, hay bales and rail fences; the
+  galactose end has giant milk cartons, milk churns, cows, white fences and bales. Corn fields and building
+  footprints are left clear of meadow grass.
 - **Two art directions in one map.** `zoneAt(x, z)` picks the style: the valley is candy country (lollipop
   and cotton-candy trees among the meadow trees, gumdrop shrubs, tilted candy canes in the grass, ice-cream
   cones); the roundabout is cloud country (plank walkways and decks built by `walkwayGeometry` /
