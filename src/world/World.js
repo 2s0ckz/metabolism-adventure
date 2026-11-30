@@ -869,14 +869,20 @@ export class World {
     const inner = WORLD.plazaInner;
     // at a bridge the two walkways are at different heights: whoever is on either of them inside the crossing
     // zone stays on it (held between its own rails) rather than stepping across to the other
+    // The road the explorer was on last frame (`prefer`) keeps them: while they are still within its strip
+    // (between the plazas) they stay on it even where another strip overlaps, and inside a bridge or underpass
+    // zone they are held between its rails rather than stepping across to the other walkway. Every result
+    // names the road or plaza it put them on, so a brush against a rail never loses track of the road.
     const pe = prefer ? this.edges.get(prefer) : null;
-    if (pe && (pe.bridges.length || pe.underpasses.length)) {
+    if (pe) {
       const ax = pe.a.x + pe.offset.x, az = pe.a.z + pe.offset.z;
       const t = (x - ax) * pe.dir.x + (z - az) * pe.dir.z;
       const lat = -(x - ax) * pe.dir.z + (z - az) * pe.dir.x;
+      const half = pe.width / 2 + 0.15;
       const zones = [...pe.bridges.map((b) => ({ t: b.t, half: b.half })), ...pe.underpasses];
-      if (zones.some((zn) => Math.abs(t - zn.t) < zn.half) && Math.abs(lat) < pe.width / 2 + 2.5) {
-        const half = pe.width / 2 + 0.15;
+      const inZone = zones.some((zn) => Math.abs(t - zn.t) < zn.half);
+      const between = t > plazaR && t < pe.len - plazaR;
+      if (between && ((inZone && Math.abs(lat) < pe.width / 2 + 2.5) || Math.abs(lat) <= half)) {
         const l = THREE.MathUtils.clamp(lat, -half, half);
         return { x: ax + pe.dir.x * t - pe.dir.z * l, z: az + pe.dir.z * t + pe.dir.x * l, onEdge: pe.data.id };
       }
@@ -889,7 +895,7 @@ export class World {
         return { x: n.pos.x + dx / d * inner, z: n.pos.z + dz / d * inner, onNode: n.data.id };
       }
       const over = d - plazaR;
-      if (over < bestD) { bestD = over; best = { x: n.pos.x + dx / d * plazaR, z: n.pos.z + dz / d * plazaR }; }
+      if (over < bestD) { bestD = over; best = { x: n.pos.x + dx / d * plazaR, z: n.pos.z + dz / d * plazaR, onNode: n.data.id }; }
     }
     for (const e of this.edges.values()) {
       const ax = e.a.x + e.offset.x, az = e.a.z + e.offset.z;
@@ -909,7 +915,7 @@ export class World {
         return { x: insideLandmark.pos.x + dx / d * inner, z: insideLandmark.pos.z + dz / d * inner, onNode: insideLandmark.data.id };
       }
       const over = lat - half;
-      if (over < bestD) { bestD = over; best = { x: cx + lx / lat * half, z: cz + lz / lat * half }; }
+      if (over < bestD) { bestD = over; best = { x: cx + lx / lat * half, z: cz + lz / lat * half, onEdge: e.data.id }; }
     }
     return best || { x, z };
   }
