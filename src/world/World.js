@@ -511,17 +511,20 @@ export class World {
   railRing(radius, gaps, base = RAIL_BASE) {
     const TAU = Math.PI * 2;
     const dark = PALETTE.woodDark, wood = 0xcfa36c;
-    // merge the openings on the circle (duplicate everything one turn round so wrap-around overlaps merge too)
+    // merge overlapping openings on the circle: each starts in [0, 2π) and may run past 2π; after the sweep,
+    // an opening that runs past 2π swallows whatever it reaches at the start of the circle
     const norm = (a) => ((a % TAU) + TAU) % TAU;
-    const raw = gaps.map((g) => ({ s: norm(g.a0), e: norm(g.a0) + (g.a1 - g.a0), p0: g.p0, p1: g.p1 }));
-    const list = raw.concat(raw.map((g) => ({ ...g, s: g.s + TAU, e: g.e + TAU }))).sort((a, b) => a.s - b.s);
-    const merged = [];
+    const list = gaps.map((g) => ({ s: norm(g.a0), e: norm(g.a0) + (g.a1 - g.a0), p0: g.p0, p1: g.p1 })).sort((a, b) => a.s - b.s);
+    const openings = [];
     for (const g of list) {
-      const last = merged[merged.length - 1];
-      if (last && g.s <= last.e) { if (g.e > last.e) { last.e = g.e; last.p1 = g.p1; } } else merged.push({ ...g });
+      const last = openings[openings.length - 1];
+      if (last && g.s <= last.e) { if (g.e > last.e) { last.e = g.e; last.p1 = g.p1; } } else openings.push({ ...g });
     }
-    const openings = merged.filter((g) => g.s < TAU && !merged.some((o) => o !== g && o.s <= g.s + TAU && o.e >= g.e + TAU));
-    openings.sort((a, b) => a.s - b.s);
+    const tail = openings[openings.length - 1];
+    while (openings.length > 1 && openings[0].s + TAU <= tail.e) {
+      const first = openings.shift();
+      if (first.e + TAU > tail.e) { tail.e = first.e + TAU; tail.p1 = first.p1; }
+    }
 
     const parts = [];
     const post = (x, z, yaw) => {
@@ -678,17 +681,23 @@ export class World {
         const deckRailR = WORLD.plazaRadius + 0.45;
         const gaps = [];
         const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-        const opening = (u, pts) => {
+        // an opening spans the walkway's two rail lines where they cross the ring (lateral offsets `lats` from
+        // the leaving direction `u`); its ends join the points `pts` where the walkway's rails begin, which on
+        // the side of a V with a neighbouring walkway can be well beyond the rim
+        const opening = (u, lats, pts) => {
           const th = Math.atan2(u.z, u.x);
           const d = pts.map((p) => ({ d: wrap(Math.atan2(p.z, p.x) - th), p })).sort((a, b) => a.d - b.d);
-          gaps.push({ a0: th + d[0].d, a1: th + d[d.length - 1].d, p0: d[0].p, p1: d[d.length - 1].p });
+          const a = lats.map((l) => Math.asin(THREE.MathUtils.clamp(l / deckRailR, -1, 1))).sort((x, y) => x - y);
+          gaps.push({ a0: th + a[0], a1: th + a[1], p0: d[0].p, p1: d[1].p });
         };
         for (const e of this.edges.values()) {
           if (!e.railEnds) continue;
           const end = e.data.from === m.id ? 'from' : e.data.to === m.id ? 'to' : null;
           if (!end) continue;
           const u = end === 'from' ? e.dir : e.dir.clone().negate();
-          opening(u, [-1, 1].map((s) => ({ x: e.railEnds[s][end].x - pos.x, z: e.railEnds[s][end].z - pos.z })));
+          const laneLat = e.offset.x * -u.z + e.offset.z * u.x;     // lane offset across the leaving direction
+          opening(u, [-1, 1].map((s) => laneLat + s * (e.width / 2 + 0.28)),
+            [-1, 1].map((s) => ({ x: e.railEnds[s][end].x - pos.x, z: e.railEnds[s][end].z - pos.z })));
         }
         // over the cloud the building stands on its own small plank pad, reached by a stub of walkway from the deck
         const pad = (dir, dist, radius, railed) => {
@@ -712,7 +721,7 @@ export class World {
             // the stub's rails run from just inside the deck rim to just inside the pad rim; the deck ring opens
             // for them, and the pad gets a railing of its own that opens for them at the other end
             const s0 = WORLD.plazaRadius + 0.4, s1 = dist - radius + 0.2;
-            opening(dir, [-1, 1].map((s) => ({ x: dir.x * s0 + rt.x * s * 1.38, z: dir.z * s0 + rt.z * s * 1.38 })));
+            opening(dir, [-1.38, 1.38], [-1, 1].map((s) => ({ x: dir.x * s0 + rt.x * s * 1.38, z: dir.z * s0 + rt.z * s * 1.38 })));
             const padGap = [];
             const back = { x: -dir.x, z: -dir.z };
             const th = Math.atan2(back.z, back.x);
@@ -721,6 +730,7 @@ export class World {
             padGap.push({ a0: th + pts[0].d, a1: th + pts[1].d, p0: pts[0].p, p1: pts[1].p });
             const padRail = new THREE.Mesh(this.railRing(radius - 0.15, padGap, 0.25), railMat);
             padRail.position.set(dir.x * dist, 0, dir.z * dist);
+            padRail.name = 'padRail';
             padRail.castShadow = true;
             group.add(padRail);
           } else {
@@ -733,6 +743,7 @@ export class World {
         if (away) pad(away.v, 10.5, 6.2, true);
         if (m.gateway && gateDir) pad(gateDir.v, 6.6, 3.8, false);
         const deckRail = new THREE.Mesh(this.railRing(deckRailR, gaps), railMat);
+        deckRail.name = 'deckRail';
         deckRail.castShadow = true;
         group.add(deckRail);
       }
