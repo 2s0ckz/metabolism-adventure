@@ -132,6 +132,15 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   which to carry; a fragment only accepts its own road (DHAP on the GAP road is a wrong turn), and the run
   only completes once both fragments have been delivered (one glucose, two pyruvates). Walking an aldolase
   road with the whole hexose still in hand splits it on the way and leaves the other fragment at the junction.
+- **The yield ledger.** Every transforming road pays out or charges the currencies it really does: ATP, GTP,
+  UTP, NADH, FADH2, NADPH and CO2 (`yields` per reaction in `src/data/pathways.js`; cofactors that are merely
+  required, like TPP or biotin, are not counted). A "+1 NADH" floats up from the molecule in your hands with
+  a spark burst in that currency's colour and a coin chime (a "−1 ATP" sinks, with a falling note), the toast
+  lists what the road made, and the mission panel keeps a running tally with the ATP-equivalent once the
+  electron transport chain has run (2.5 per NADH, 1.5 per FADH2). Walking a reversible road backwards inverts
+  its yield, so the uphill run through reverse GAPDH costs NADH. The glucose run goes two ATP into the red,
+  climbs back at phosphoglycerate kinase, and because both trioses are walked ends at +2 ATP, +2 NADH; the
+  wheel ends at 3 NADH, 1 FADH2, 1 GTP, 2 CO2, about 10 ATP. The debrief shows the run's yield beside the route.
 - **Delivery missions (6)** with route validation on every arrival. Crossing a road closed by a deficiency, or
   taking a fragment down the wrong road, is a wrong turn with an explanation (e.g. “Pyruvate kinase is
   one-way… use the bypass: pyruvate carboxylase then PEPCK”).

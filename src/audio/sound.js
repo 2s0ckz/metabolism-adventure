@@ -281,6 +281,15 @@ class SoundEngine {
         this.tone({ freq: 440, type: 'triangle', hold: 0.05, release: 0.25, peak: 0.14, slideTo: 880, slideTime: 0.12 });
         this.tone({ freq: 1320, type: 'sine', attack: 0.1, hold: 0.05, release: 0.4, peak: 0.08 });
         break;
+      case 'gain':
+        // a coin: two bright bell notes
+        this.tone({ freq: 1319, type: 'sine', hold: 0.03, release: 0.35, peak: 0.1 });
+        this.tone({ freq: 1760, type: 'sine', attack: 0.07, hold: 0.04, release: 0.5, peak: 0.08 });
+        break;
+      case 'spend':
+        // a coin leaving: a soft falling note
+        this.tone({ freq: 659, type: 'triangle', hold: 0.05, release: 0.3, peak: 0.08, slideTo: 440, slideTime: 0.2 });
+        break;
       case 'transform':
         // a shimmer: quick rising arpeggio with a soft bell on top
         [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => this.tone({ freq: f, type: 'sine', attack: 0.005 + i * 0.045, hold: 0.03, release: 0.5, peak: 0.07 }));

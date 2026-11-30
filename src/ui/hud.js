@@ -1,4 +1,4 @@
-import { REGIONS, PATHWAY_LABELS } from '../data/pathways.js';
+import { REGIONS, PATHWAY_LABELS, YIELD_SPECIES, YIELD_ORDER, atpEquivalent } from '../data/pathways.js';
 import { nodeById, reactionById, outgoing } from '../graph.js';
 import { DEFICIENCIES } from '../data/deficiencies.js';
 
@@ -8,7 +8,8 @@ export class HUD {
   constructor() {
     this.el = {
       missionName: $('mission-name'), objective: $('mission-objective'), route: $('mission-route'),
-      stats: $('mission-stats'), hint: $('btn-hint'), abandon: $('btn-abandon'), missions: $('btn-missions'),
+      stats: $('mission-stats'), ledger: $('mission-ledger'), floats: $('yield-floats'),
+      hint: $('btn-hint'), abandon: $('btn-abandon'), missions: $('btn-missions'),
       locName: $('location-name'), locDetail: $('location-detail'), toasts: $('toast-area'),
       inspect: $('inspect-card'), inspectContent: $('inspect-content'), minimapWrap: $('minimap-wrap')
     };
@@ -36,6 +37,46 @@ export class HUD {
   }
 
   setStats(text) { this.el.stats.textContent = text; }
+
+  /** One chip per currency the run has touched (ATP always), and the ATP-equivalent once the chain has run. */
+  setLedger(ledger) {
+    const el = this.el.ledger;
+    if (!el) return;
+    if (!ledger) { el.hidden = true; el.innerHTML = ''; return; }
+    const html = HUD.yieldChips(ledger) + HUD.yieldNet(ledger, 'yield-net', true);
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.hidden = false;
+  }
+
+  static yieldChips(ledger, always = ['ATP']) {
+    return YIELD_ORDER.filter((k) => always.includes(k) || ledger[k]).map((k) => {
+      const n = ledger[k] || 0, sp = YIELD_SPECIES[k];
+      return `<span class="yield ${n < 0 ? 'neg' : n > 0 ? 'pos' : 'zero'}" style="--c:${sp.ui}"><b>${n > 0 ? '+' : ''}${n}</b> ${sp.label}</span>`;
+    }).join('');
+  }
+
+  /** "≈ +10 ATP once the chain has run", only when there is NADH or FADH2 to oxidise. */
+  static yieldNet(ledger, cls = 'muted small', short = false) {
+    if (!ledger.NADH && !ledger.FADH2) return '';
+    const n = atpEquivalent(ledger);
+    if (short) return `<span class="${cls}">≈ ${n >= 0 ? '+' : ''}${n} ATP after the electron transport chain (NADH 2.5, FADH2 1.5)</span>`;
+    return n >= 0
+      ? `<span class="${cls}">≈ +${n} ATP once the electron transport chain has oxidised the NADH (2.5 each) and FADH2 (1.5 each)</span>`
+      : `<span class="${cls}">costs ≈ ${-n} ATP-equivalents in all (NADH counted at 2.5, FADH2 at 1.5)</span>`;
+  }
+
+  /** A "+1 NADH" that rises (or a "−1 ATP" that sinks) from the middle of the view. */
+  floatYield(text, color, gain = true) {
+    const el = this.el.floats;
+    if (!el) return;
+    const f = document.createElement('div');
+    f.className = `yield-float${gain ? '' : ' spend'}`;
+    f.style.setProperty('--c', color);
+    f.style.marginLeft = `${(el.children.length % 3 - 1) * 70}px`;
+    f.textContent = text;
+    el.appendChild(f);
+    setTimeout(() => f.remove(), 1800);
+  }
 
   /** Action prompt above the location bar ("Pick up Glucose"), or null to hide. */
   setPrompt(text) {

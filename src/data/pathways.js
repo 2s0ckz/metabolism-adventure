@@ -335,6 +335,41 @@ export const REACTIONS = [
     regulation: 'Nothing allosteric to speak of: supply of B12 is what limits it clinically.' }
 ];
 
+// ---- Energy and reducing-power yields -----------------------------------------
+// What each reaction makes (+) or spends (−) of the countable currencies, in the
+// forward direction; walking a reversible road backwards inverts the sign. Only
+// these are tallied on the delivery ledger; cofactors that are merely required
+// (TPP, lipoic acid, biotin, PLP) stay in `inputs` for the signposts and do not count.
+export const YIELD_SPECIES = {
+  ATP:   { label: 'ATP',   ui: '#ffcc4d', color: 0xffcc4d, atp: 1,   energy: true },
+  GTP:   { label: 'GTP',   ui: '#ffa94d', color: 0xffa94d, atp: 1,   energy: true },
+  UTP:   { label: 'UTP',   ui: '#ff8f6b', color: 0xff8f6b, atp: 1,   energy: true },
+  NADH:  { label: 'NADH',  ui: '#5ee0c1', color: 0x5ee0c1, atp: 2.5, energy: true },
+  FADH2: { label: 'FADH2', ui: '#f0a05a', color: 0xf0a05a, atp: 1.5, energy: true },
+  NADPH: { label: 'NADPH', ui: '#b48cf0', color: 0xb48cf0, atp: 0,   energy: true },
+  CO2:   { label: 'CO2',   ui: '#c8ccd4', color: 0xc8ccd4, atp: 0,   energy: false }
+};
+export const YIELD_ORDER = ['ATP', 'GTP', 'UTP', 'NADH', 'FADH2', 'NADPH', 'CO2'];
+
+const YIELDS = {
+  hk: { ATP: -1 }, pfk1: { ATP: -1 }, gapdh: { NADH: 1 }, pgk: { ATP: 1 }, pk: { ATP: 1 },
+  pc: { ATP: -1 }, pepck: { GTP: -1, CO2: 1 },
+  ugp: { UTP: -1 },
+  g6pd: { NADPH: 1 }, pgd: { NADPH: 1, CO2: 1 },
+  ldh: { NADH: -1 },
+  pdh: { NADH: 1, CO2: 1 }, icdh: { NADH: 1, CO2: 1 }, akgdh: { NADH: 1, CO2: 1 }, scs: { GTP: 1 }, sdh: { FADH2: 1 }, mdh: { NADH: 1 },
+  pcc: { ATP: -1 },
+  fructokinase: { ATP: -1 }, aldolase_b: { ATP: -1 }, galk: { ATP: -1 }
+};
+for (const r of REACTIONS) r.yields = YIELDS[r.id] || null;
+
+/** ATP-equivalent of a ledger once the electron transport chain has oxidised the NADH and FADH2 (2.5 and 1.5 ATP each). */
+export function atpEquivalent(ledger) {
+  let sum = 0;
+  for (const [k, n] of Object.entries(ledger)) sum += (YIELD_SPECIES[k]?.atp || 0) * n;
+  return Math.round(sum * 10) / 10;
+}
+
 export const PATHWAY_LABELS = {
   glycolysis: 'Glycolysis', gluconeogenesis: 'Gluconeogenesis bypass', glycogen: 'Glycogen metabolism',
   ppp: 'Pentose phosphate pathway', shunt: 'Rapoport-Luebering shunt', anaerobic: 'Anaerobic glycolysis',

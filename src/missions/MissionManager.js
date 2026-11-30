@@ -1,6 +1,8 @@
 import { MISSIONS } from '../data/missions.js';
 import { getDeficiency } from '../data/deficiencies.js';
 import { NODE_POSITIONS, WORLD } from '../data/layout.js';
+import { YIELD_SPECIES } from '../data/pathways.js';
+import { HUD } from '../ui/hud.js';
 import { nodeById, reactionById, explainMove, routeVia, edgesForPath } from '../graph.js';
 import { progress } from '../progress.js';
 import { showDialog, askQuestion, showCustom, closeModal } from '../ui/modal.js';
@@ -80,7 +82,8 @@ export class MissionManager {
     this.active = {
       mission, blocked, current: mission.start, visited: [mission.start], visitedSet: new Set([mission.start]),
       wrongTurns: 0, startTime: performance.now(), doneReactions: new Set(), checkpointIndex: 0, correct: 0, total: 0,
-      log: [], phase: clinical ? 'investigate' : 'pickup', halves: null
+      log: [], phase: clinical ? 'investigate' : 'pickup', halves: null,
+      ledger: {}     // ATP, NADH... made (+) and spent (−) by the roads walked so far
     };
     // a delivery starts with a molecule on a pad; a clinical case has no sample: you walk the map as the investigator
     this.cargo.clear();
@@ -321,10 +324,11 @@ export class MissionManager {
     a.log.push({ enzyme: edge.enzyme, from: prev, to: nodeId });
     const io = [edge.inputs?.length ? `${edge.inputs.join(', ')} in` : '', edge.outputs?.length ? `${edge.outputs.join(', ')} out` : ''].filter(Boolean).join(' · ');
     if (eff.kind === 'transform') {
-      // the enzyme acts on what you carry
+      // the enzyme acts on what you carry, and the ledger takes what the road makes or spends
       this.cargo.transformTo(nodeId);
       this.sound.play('transform');
-      this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[prev].name} into <b>${nodeById[nodeId].name}</b>${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
+      const made = this.applyYields(edge, edge.from === prev);
+      this.hud.toast(`⚗ <b>${edge.enzyme}</b> turned your ${nodeById[prev].name} into <b>${nodeById[nodeId].name}</b>${made ? `<br><span class="yield-line">${made}</span>` : ''}${io ? `<br><span class="muted small">${io}</span>` : ''}`, 'ok', 3500);
     } else {
       this.sound.play('checkpoint');
       this.hud.toast(`Your <b>${nodeById[nodeId].name}</b> fragment came down the ${edge.enzyme} road, as it should.`, 'ok', 3500);
@@ -350,6 +354,35 @@ export class MissionManager {
     }
     this.refreshGuidance();
     this.updateHud();
+  }
+
+  /**
+   * Add what a road makes (+) or spends (−) to the run's ledger, with a spark
+   * burst from the molecule in hand and a floating "+1 NADH". Walking a
+   * reversible road against its listed direction inverts the yields (reverse
+   * GAPDH on the way uphill consumes NADH). Returns the toast fragment.
+   */
+  applyYields(edge, forward) {
+    const y = edge.yields;
+    if (!y) return '';
+    const a = this.active;
+    const sign = forward ? 1 : -1;
+    const parts = [];
+    let spent = false, gained = false;
+    for (const [k, v] of Object.entries(y)) {
+      const n = v * sign;
+      a.ledger[k] = (a.ledger[k] || 0) + n;
+      if (a.ledger[k] === 0) delete a.ledger[k];
+      const sp = YIELD_SPECIES[k];
+      const label = `${n > 0 ? '+' : '−'}${Math.abs(n)} ${sp.label}`;
+      parts.push(`<b style="color:${sp.ui}">${label}</b>`);
+      this.cargo?.yieldBurst(sp.color, n > 0);
+      setTimeout(() => this.hud.floatYield(label, sp.ui, n > 0), parts.length * 140);
+      if (sp.energy) { if (n > 0) gained = true; else spent = true; }
+    }
+    if (spent) this.sound.play('spend');
+    else if (gained) this.sound.play('gain');
+    return parts.join(' · ');
   }
 
   refreshGuidance() {
@@ -410,12 +443,18 @@ export class MissionManager {
       last = step.to;
     }
 
+    // the yield of the run: what the roads made and spent, and what that is worth in ATP
+    const touched = Object.keys(a.ledger).length > 0;
+    const yieldHtml = touched ? `<h3>Yield of this run</h3><div class="yield-grid">${HUD.yieldChips(a.ledger, [])}</div>
+      <p class="muted small">${HUD.yieldNet(a.ledger) || (a.ledger.ATP < 0 ? 'Energy was invested and not yet repaid: the payoff comes further down the pathway.' : '')}${a.halves ? ' Both trioses were counted: everything below the aldolase split happens twice per glucose.' : ''}</p>` : '';
+
     await showDialog(`<h2>Delivered!</h2>
       <p>${nodeById[m.start].name} → ${nodeById[m.target].name} in ${a.log.length} reactions.${a.halves ? ` <b>Both halves delivered:</b> aldolase split the six-carbon sugar into two trioses, so one ${nodeById[m.start].name} gave two ${nodeById[m.target].name}.` : ''}</p>
       <div class="stat-grid"><div class="stat"><div class="v">${fmtTime(timeSec)}</div><div class="l">time</div></div>
       <div class="stat"><div class="v">${a.wrongTurns}</div><div class="l">wrong turns</div></div>
       <div class="stat"><div class="v">${a.log.length}</div><div class="l">reactions</div></div></div>
       <p class="small">${routeHtml}</p>
+      ${yieldHtml}
       <p class="muted small">Now a couple of quick retrieval questions.</p>`, [{ label: 'Questions', value: true }]);
 
     let correct = 0;
@@ -496,9 +535,11 @@ export class MissionManager {
     const a = this.active;
     if (!a) {
       this.hud.setMission({ name: 'Free exploration', objective: 'Follow the reaction roads through Glycolysis Valley. Press <kbd>E</kbd> near a sign to read it, <kbd>Tab</kbd> for missions.' });
+      this.hud.setLedger(null);
       return;
     }
     const m = a.mission;
+    this.hud.setLedger(m.type === 'delivery' && a.phase !== 'pickup' ? a.ledger : null);
     if (m.type === 'delivery') {
       const route = [];
       for (const id of a.visited) route.push({ label: nodeById[id].name, state: id === a.current ? 'current' : 'done' });

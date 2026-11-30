@@ -153,10 +153,19 @@ export class Cargo {
   }
 
   // ---- effects ----------------------------------------------------------------------------------
-  burst(position, color, count = 60) {
+  /** Sparks in a currency's colour from the molecule in hand: rising when it is made, falling when it is spent. */
+  yieldBurst(color, gain = true, count = 36) {
+    const p = new THREE.Vector3();
+    if (this.held) this.held.getWorldPosition(p);
+    else { const d = new THREE.Vector3(); this.camera.getWorldDirection(d); p.copy(this.camera.position).add(d.multiplyScalar(1.4)); p.y -= 0.5; }
+    this.burst(p, color, count, gain ? 3.2 : -1.2);
+  }
+
+  burst(position, color, count = 60, lift = 0) {
     const pos = new Float32Array(count * 3), vel = [];
     for (let i = 0; i < count; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize().multiplyScalar(1.5 + Math.random() * 2.5);
+      if (lift) { v.x *= 0.45; v.z *= 0.45; v.y = lift + Math.random() * Math.abs(lift) * 0.6; }
       vel.push(v);
       pos[i * 3] = position.x; pos[i * 3 + 1] = position.y; pos[i * 3 + 2] = position.z;
     }
