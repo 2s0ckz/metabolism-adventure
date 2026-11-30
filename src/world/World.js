@@ -22,6 +22,8 @@ const NEXT = 0x5ee0c1;
 const BARRIER_TOP = 1.0;      // feet must be this high above the planks to clear a road-closed barricade
 const BRIDGE_RISE = 2.7;      // how far a flyover walkway climbs above the walkway it crosses
 const BRIDGE_HALF = 10;       // half-length of the ramp up to and down from the crossing
+const ONE_WAY_GRACE = 4;      // metres past the plaza edge within which a one-way road still lets you back out
+const RAIL_TOP = 1.09, RAIL_MID = 0.64, RAIL_BASE = 0.4;   // deck railing heights (world y), level with the walkway rails
 
 /** Smooth bump profile, 1 at the centre, 0 with zero slope at ±half. */
 function bump(d, half) {
@@ -144,7 +146,7 @@ export class World {
       const roadLen = len - WORLD.plazaRadius * 1.2;
       // roads that reach into the cloud zone are plank walkways with rails; the rest are sand roads with kerbs
       const walkway = zoneAt(a.x, a.z) === 'cloud' || zoneAt(b.x, b.z) === 'cloud';
-      let color, roadMat, road;
+      let color, roadMat, road, railEnds = null;
       if (walkway) {
         color = 0xffffff;
         roadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
@@ -159,6 +161,13 @@ export class World {
             start: -roadLen / 2 + (Math.min(fromClear[side], len / 2) - plankStart),
             end: roadLen / 2 - (Math.min(toClear[side], len / 2) - plankStart)
           };
+        }
+        // where each rail starts and ends, in world space, so the deck railings can join them
+        railEnds = {};
+        for (const side of [-1, 1]) {
+          const across = right.clone().multiplyScalar(-side * (width / 2 + 0.28));   // local +x is -right
+          const at = (z) => mid.clone().add(dir.clone().multiplyScalar(z)).add(across);
+          railEnds[side] = { from: at(rails[side].start), to: at(rails[side].end) };
         }
         // where another walkway crosses this one, one of the two climbs over the other on a little bridge:
         // the flyover's planks and rails rise in a smooth hump centred on the crossing, the lower walkway runs
@@ -249,7 +258,7 @@ export class World {
       this.scene.add(group);
       this.edges.set(r.id, {
         data: r, a, b, dir, len, offset, group, road, roadMat, baseColor: color, arrows, barrier, flow, sign, yaw, width, mid, midLift,
-        bridges, underpasses: walkway ? (this.crossings.byRoad.get(r.id) || []).filter((c) => !c.over).map((c) => ({ t: c.t, half: c.radius })) : [],
+        bridges, railEnds, underpasses: walkway ? (this.crossings.byRoad.get(r.id) || []).filter((c) => !c.over).map((c) => ({ t: c.t, half: c.radius })) : [],
         pile: null
       });
     }
@@ -490,6 +499,80 @@ export class World {
     return mergeColored(parts);
   }
 
+  /**
+   * A post-and-rail railing round the rim of a round deck (centre at the
+   * origin, in the deck group's frame), matching the walkway rails, with an
+   * opening wherever a walkway leaves the deck. Each gap is { a0, a1, p0, p1 }:
+   * the angles (atan2(z, x)) between which the rail is left out, and the points
+   * where the walkway's own rails start on each side of that opening; a short
+   * connector runs from each end of the ring rail to its walkway rail so the
+   * railings read as one continuous fence. Overlapping gaps merge.
+   */
+  railRing(radius, gaps, base = RAIL_BASE) {
+    const TAU = Math.PI * 2;
+    const dark = PALETTE.woodDark, wood = 0xcfa36c;
+    // merge the openings on the circle (duplicate everything one turn round so wrap-around overlaps merge too)
+    const norm = (a) => ((a % TAU) + TAU) % TAU;
+    const raw = gaps.map((g) => ({ s: norm(g.a0), e: norm(g.a0) + (g.a1 - g.a0), p0: g.p0, p1: g.p1 }));
+    const list = raw.concat(raw.map((g) => ({ ...g, s: g.s + TAU, e: g.e + TAU }))).sort((a, b) => a.s - b.s);
+    const merged = [];
+    for (const g of list) {
+      const last = merged[merged.length - 1];
+      if (last && g.s <= last.e) { if (g.e > last.e) { last.e = g.e; last.p1 = g.p1; } } else merged.push({ ...g });
+    }
+    const openings = merged.filter((g) => g.s < TAU && !merged.some((o) => o !== g && o.s <= g.s + TAU && o.e >= g.e + TAU));
+    openings.sort((a, b) => a.s - b.s);
+
+    const parts = [];
+    const post = (x, z, yaw) => {
+      const g = new THREE.BoxGeometry(0.14, RAIL_TOP + 0.03 - base, 0.14);
+      g.rotateY(yaw);
+      g.translate(x, (RAIL_TOP + 0.03 + base) / 2, z);
+      parts.push({ geo: g, color: dark });
+    };
+    const bar = (ax, az, bx, bz, y, w, color) => {
+      const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+      if (l < 0.12) return;
+      const g = new THREE.BoxGeometry(w, w * 0.8, l);
+      g.rotateY(Math.atan2(dx, dz));
+      g.translate((ax + bx) / 2, y, (az + bz) / 2);
+      parts.push({ geo: g, color });
+    };
+    const arc = (a0, a1) => {
+      const span = a1 - a0, len = radius * span;
+      if (len < 0.5) return;
+      const posts = Math.max(1, Math.round(len / 2.4));
+      for (let i = 0; i <= posts; i++) {
+        const a = a0 + (i / posts) * span;
+        post(Math.cos(a) * radius, Math.sin(a) * radius, -a);
+      }
+      for (const [y, tube, color] of [[RAIL_TOP, 0.045, wood], [RAIL_MID, 0.032, dark]]) {
+        const g = new THREE.TorusGeometry(radius, tube, 6, Math.max(4, Math.ceil(len / 0.4)), span);
+        g.rotateZ(a0);
+        g.rotateX(Math.PI / 2);
+        g.translate(0, y, 0);
+        parts.push({ geo: g, color });
+      }
+    };
+    if (!openings.length) {
+      arc(0, TAU);
+    } else {
+      for (let i = 0; i < openings.length; i++) {
+        const g = openings[i], next = openings[(i + 1) % openings.length];
+        const start = g.e, end = i + 1 < openings.length ? next.s : next.s + TAU;
+        if (end - start < 1e-3) continue;
+        arc(start, end);
+        // connectors from the ring ends to the walkway rails that begin at this opening
+        for (const [a, p] of [[start, g.p1], [end, next.p0]]) {
+          const ex = Math.cos(a) * radius, ez = Math.sin(a) * radius;
+          bar(ex, ez, p.x, p.z, RAIL_TOP, 0.1, wood);
+          bar(ex, ez, p.x, p.z, RAIL_MID, 0.06, dark);
+        }
+      }
+    }
+    return mergeColored(parts);
+  }
+
   makeArrow(material, reversible) {
     const g = new THREE.Group();
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3), material);
@@ -589,8 +672,26 @@ export class World {
       this.animated.push(landmark);
       this.obstacleSources.push({ group, landmark });
       if (inCloud) {
+        // railings round the deck rim, open wherever a walkway (or the stub to a pad) leaves it; each opening
+        // remembers where the walkway's own rails begin so the two railings are joined up
+        const railMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+        const deckRailR = WORLD.plazaRadius + 0.45;
+        const gaps = [];
+        const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+        const opening = (u, pts) => {
+          const th = Math.atan2(u.z, u.x);
+          const d = pts.map((p) => ({ d: wrap(Math.atan2(p.z, p.x) - th), p })).sort((a, b) => a.d - b.d);
+          gaps.push({ a0: th + d[0].d, a1: th + d[d.length - 1].d, p0: d[0].p, p1: d[d.length - 1].p });
+        };
+        for (const e of this.edges.values()) {
+          if (!e.railEnds) continue;
+          const end = e.data.from === m.id ? 'from' : e.data.to === m.id ? 'to' : null;
+          if (!end) continue;
+          const u = end === 'from' ? e.dir : e.dir.clone().negate();
+          opening(u, [-1, 1].map((s) => ({ x: e.railEnds[s][end].x - pos.x, z: e.railEnds[s][end].z - pos.z })));
+        }
         // over the cloud the building stands on its own small plank pad, reached by a stub of walkway from the deck
-        const pad = (dir, dist, radius) => {
+        const pad = (dir, dist, radius, railed) => {
           const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius - 0.3, 0.3, 28), M.planks);
           disc.position.set(dir.x * dist, 0.1, dir.z * dist);
           disc.receiveShadow = true;
@@ -606,9 +707,34 @@ export class World {
           stub.position.set(dir.x * mid, 0.09, dir.z * mid);
           stub.rotation.y = Math.atan2(dir.x, dir.z);
           group.add(stub);
+          const rt = { x: -dir.z, z: dir.x };
+          if (railed) {
+            // the stub's rails run from just inside the deck rim to just inside the pad rim; the deck ring opens
+            // for them, and the pad gets a railing of its own that opens for them at the other end
+            const s0 = WORLD.plazaRadius + 0.4, s1 = dist - radius + 0.2;
+            opening(dir, [-1, 1].map((s) => ({ x: dir.x * s0 + rt.x * s * 1.38, z: dir.z * s0 + rt.z * s * 1.38 })));
+            const padGap = [];
+            const back = { x: -dir.x, z: -dir.z };
+            const th = Math.atan2(back.z, back.x);
+            const pts = [-1, 1].map((s) => ({ x: dir.x * (s1 - dist) + rt.x * s * 1.38, z: dir.z * (s1 - dist) + rt.z * s * 1.38 }))
+              .map((p) => ({ d: wrap(Math.atan2(p.z, p.x) - th), p })).sort((a, b) => a.d - b.d);
+            padGap.push({ a0: th + pts[0].d, a1: th + pts[1].d, p0: pts[0].p, p1: pts[1].p });
+            const padRail = new THREE.Mesh(this.railRing(radius - 0.15, padGap, 0.25), railMat);
+            padRail.position.set(dir.x * dist, 0, dir.z * dist);
+            padRail.castShadow = true;
+            group.add(padRail);
+          } else {
+            // the gate pad sits on the deck rim and is wider than any railing could pass: open the ring for it
+            const th = Math.atan2(dir.z, dir.x), half = Math.asin(Math.min(1, (radius - 0.2) / deckRailR));
+            const at = (a) => ({ x: Math.cos(a) * deckRailR, z: Math.sin(a) * deckRailR });
+            gaps.push({ a0: th - half, a1: th + half, p0: at(th - half), p1: at(th + half) });
+          }
         };
-        if (away) pad(away.v, 10.5, 6.2);
-        if (m.gateway && gateDir) pad(gateDir.v, 6.6, 3.8);
+        if (away) pad(away.v, 10.5, 6.2, true);
+        if (m.gateway && gateDir) pad(gateDir.v, 6.6, 3.8, false);
+        const deckRail = new THREE.Mesh(this.railRing(deckRailR, gaps), railMat);
+        deckRail.castShadow = true;
+        group.add(deckRail);
       }
 
       if (m.gateway && gateDir) {
@@ -924,8 +1050,9 @@ export class World {
    * One-way roads: an irreversible reaction cannot be walked against its arrow.
    * Given the current position and the intended next one, returns the intended
    * position, or, when the step would move backwards along a one-way road strip
-   * (between the two plazas), the same step with its backward component removed,
-   * plus the road that stopped it.
+   * (between the two plazas, past a short grace zone at the entrance where you
+   * can still change your mind), the same step with its backward component
+   * removed, plus the road that stopped it.
    */
   oneWayCheck(px, pz, nx, nz, onRoad = null) {
     const plazaR = WORLD.plazaRadius + 0.2;
@@ -937,10 +1064,11 @@ export class World {
       const ax = e.a.x + e.offset.x, az = e.a.z + e.offset.z;
       const dx = e.dir.x, dz = e.dir.z;
       const tN = (nx - ax) * dx + (nz - az) * dz;
-      if (tN < plazaR || tN > e.len - plazaR) continue;          // inside a plaza: free
+      const tP = (px - ax) * dx + (pz - az) * dz;
+      // inside a plaza you are free, and while still within the first few metres of the road you may back out
+      if (tN < plazaR || tN > e.len - plazaR || tP < plazaR + ONE_WAY_GRACE) continue;
       const lat = Math.abs(-(nx - ax) * dz + (nz - az) * dx);
       if (lat > e.width / 2 + 0.3) continue;                       // not on this strip
-      const tP = (px - ax) * dx + (pz - az) * dz;
       if (tN < tP - 1e-4) {
         const back = tP - tN;
         return { x: nx + dx * back, z: nz + dz * back, blockedBy: e };

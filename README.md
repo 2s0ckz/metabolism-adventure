@@ -16,7 +16,7 @@ Two worlds are built, one above the other:
 - **The Citric Acid Roundabout**, above the clouds: aerobic metabolism lives up in the air. South-east of
   Pyruvate Junction the valley ends at a cliff, the mitochondrial membrane (arches mark where each road
   crosses it), and from there the roads are wooden plank walkways with railings over a sea of golden-hour
-  cloud. The eight reactions of the citric acid cycle run clockwise around a ring of plank decks, each with
+  cloud. The eight reactions of the citric acid cycle run clockwise around a ring of railed plank decks, each with
   its building (castle, great wheel, forge, Complex II power station, well…); the only other things out
   there are the clouds and giant citrus slices (lemon, orange, lime, grapefruit) resting on them. The
   roundabout has its own music.
@@ -68,8 +68,9 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   is a roundabout around its landmark). The position is projected onto the nearest walkable strip every
   frame, so every journey is a sequence of real reactions, which is what builds the mental map.
 - **One-way roads are one-way.** An irreversible reaction (hexokinase, PFK-1, pyruvate kinase, PDH, the
-  bypasses…) physically cannot be walked against its arrow: you are stopped at the plaza edge with a note on why.
-  To come back you need the bypass road, exactly as the cell does. (Any plaza with no walkable way back to
+  bypasses…) physically cannot be walked against its arrow: you are stopped with a note on why. The first few
+  metres past the plaza are a grace zone where you can still back out; once committed, to come back you need
+  the bypass road, exactly as the cell does. (Any plaza with no walkable way back to
   the main loop would offer a “walk back”; with the kingdom built there are none.)
 - **Explorable 3D world** of 35 metabolite plazas and 44 enzyme roads with direction markers (one-way vs
   reversible), timber signposts listing cofactors, membrane arches at the cliff edge, and iron gates toward
