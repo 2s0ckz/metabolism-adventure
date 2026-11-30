@@ -17,7 +17,9 @@ export const REGIONS = {
   tca: { id: 'tca', name: 'Citric Acid Roundabout', color: 0xe0923a, uiColor: '#e0923a',
     blurb: 'High above the clouds, on plank walkways: the citric acid cycle, eight reactions in a ring that burn acetyl-CoA to CO2 and load NADH, FADH2 and GTP for the electron transport chain.' },
   frontier: { id: 'frontier', name: 'Frontier', color: 0x8a94a6, uiColor: '#8a94a6',
-    blurb: 'Roads that lead to worlds not built yet.' }
+    blurb: 'Roads that lead to worlds not built yet.' },
+  sugars: { id: 'sugars', name: 'Orchard and Dairy Lane', color: 0xc96b9a, uiColor: '#c96b9a',
+    blurb: 'Where the other dietary sugars join the valley: fructose from fruit and sucrose, galactose from milk.' }
 };
 
 // compartment: 'cytosol' | 'mitochondrion' | 'er'
@@ -76,6 +78,20 @@ export const METABOLITES = [
   { id: 'glycogen', smiles: 'OCC1OC(OC2C(O)C(O)C(OC3C(O)C(O)C(OC4C(O)C(O)C(O)OC4CO)OC3CO)OC2CO)C(O)C(O)C1O', name: 'Glycogen', abbr: 'Glycogen', region: 'glycogen', compartment: 'cytosol',
     landmark: 'warehouse',
     blurb: 'Branched glucose polymer. Liver glycogen holds up blood glucose; muscle glycogen fuels the muscle itself (no glucose-6-phosphatase there).' },
+
+  // Orchard and Dairy Lane: fructose and galactose join the valley
+  { id: 'fructose', smiles: 'OCC1(O)OC(CO)C(O)C1O', name: 'Fructose', abbr: 'Fru', region: 'sugars', compartment: 'cytosol',
+    landmark: 'garden',
+    blurb: 'The fruit sugar, and half of sucrose. In the liver it is phosphorylated by fructokinase and split by aldolase B, entering glycolysis as trioses below PFK-1, so it bypasses the main control point.' },
+  { id: 'f1p', smiles: 'OCC1OC(O)(COP(=O)(O)O)C(O)C1O', name: 'Fructose-1-phosphate', abbr: 'F1P', region: 'sugars', compartment: 'cytosol',
+    landmark: 'well',
+    blurb: 'Fructose trapped in the hepatocyte by fructokinase. Aldolase B splits it into DHAP and glyceraldehyde. When aldolase B is missing it piles up and takes the liver\'s phosphate with it.' },
+  { id: 'galactose', smiles: 'OCC1OC(O)C(O)C(O)C1O', name: 'Galactose', abbr: 'Gal', region: 'sugars', compartment: 'cytosol',
+    landmark: 'silo',
+    blurb: 'The milk sugar, from lactose. Galactokinase traps it as galactose-1-phosphate. Excess galactose is reduced by aldose reductase to galactitol, which swells the lens.' },
+  { id: 'gal1p', smiles: 'OCC1OC(OP(=O)(O)O)C(O)C(O)C1O', name: 'Galactose-1-phosphate', abbr: 'Gal-1-P', region: 'sugars', compartment: 'cytosol',
+    landmark: 'windmill',
+    blurb: 'Swaps its galactose onto UDP by uridyltransferase (GALT), giving UDP-galactose and glucose-1-phosphate; the 4-epimerase turns UDP-galactose into UDP-glucose. Accumulates, toxically, in classic galactosaemia.' },
 
   // Pentose phosphate gardens
   { id: 'pgl6', smiles: 'O=C1OC(COP(=O)(O)O)C(O)C(O)C1O', name: '6-Phosphogluconolactone', abbr: '6-PGL', region: 'ppp', compartment: 'cytosol',
@@ -220,6 +236,20 @@ export const REACTIONS = [
     notes: 'Phosphorolysis releases G1P from chain ends; debranching enzyme handles branch points (releasing a little free glucose).',
     regulation: 'Activated by glucagon/epinephrine (phosphorylation), AMP (muscle), calcium. Inhibited by insulin, ATP, G6P.' },
 
+  // ---- Fructose and galactose entry ------------------------------------------
+  { id: 'fructokinase', enzyme: 'Fructokinase', from: 'fructose', to: 'f1p', reversible: false, pathway: 'sugars',
+    inputs: ['ATP'], outputs: ['ADP'],
+    notes: 'Liver, kidney and gut. Phosphorylates fructose on carbon 1 (hexokinase can do carbon 6, but slowly). Missing in essential fructosuria, which is benign.' },
+  { id: 'aldolase_b', enzyme: 'Aldolase B (+ triose kinase)', from: 'f1p', to: 'dhap', reversible: false, pathway: 'sugars',
+    outputs: ['glyceraldehyde → GAP (triose kinase)'],
+    notes: 'Splits fructose-1-phosphate into DHAP and glyceraldehyde; triose kinase phosphorylates the glyceraldehyde to GAP. Fructose therefore enters glycolysis below PFK-1. Missing in hereditary fructose intolerance.' },
+  { id: 'galk', enzyme: 'Galactokinase', from: 'galactose', to: 'gal1p', reversible: false, pathway: 'sugars',
+    inputs: ['ATP'], outputs: ['ADP'],
+    notes: 'Traps galactose as galactose-1-phosphate. Deficiency is mild: galactose spills over to galactitol and the only finding is infantile cataracts.' },
+  { id: 'galt', enzyme: 'Galactose-1-phosphate uridyltransferase (GALT) + 4-epimerase', from: 'gal1p', to: 'g1p', reversible: false, pathway: 'sugars',
+    inputs: ['UDP-glucose'], outputs: ['UDP-galactose'],
+    notes: 'Simplified: GALT swaps galactose-1-P and UDP-glucose into glucose-1-P and UDP-galactose; UDP-galactose 4-epimerase then regenerates UDP-glucose, so the net effect is galactose-1-P becoming glucose-1-P. Missing in classic galactosaemia.' },
+
   // ---- Pentose phosphate pathway ---------------------------------------------
   { id: 'g6pd', enzyme: 'Glucose-6-phosphate dehydrogenase (G6PD)', from: 'g6p', to: 'pgl6', reversible: false, pathway: 'ppp',
     inputs: ['NADP+'], outputs: ['NADPH'], rateLimiting: true,
@@ -308,5 +338,6 @@ export const REACTIONS = [
 export const PATHWAY_LABELS = {
   glycolysis: 'Glycolysis', gluconeogenesis: 'Gluconeogenesis bypass', glycogen: 'Glycogen metabolism',
   ppp: 'Pentose phosphate pathway', shunt: 'Rapoport-Luebering shunt', anaerobic: 'Anaerobic glycolysis',
-  amino: 'Amino acid metabolism', oxidative: 'Aerobic oxidation', tca: 'TCA cycle', anaplerosis: 'Anaplerotic entry'
+  amino: 'Amino acid metabolism', oxidative: 'Aerobic oxidation', tca: 'TCA cycle', anaplerosis: 'Anaplerotic entry',
+  sugars: 'Fructose and galactose entry'
 };

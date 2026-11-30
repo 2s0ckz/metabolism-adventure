@@ -97,7 +97,7 @@ export class MissionManager {
     });
     await showDialog(`<h2>${mission.title}</h2><p>${mission.intro}</p>` +
       (mission.type === 'delivery' ? `<p class="muted small">Start: <b>${nodeById[mission.start].name}</b> · Destination: <b>${nodeById[mission.target].name}</b>${mission.requiredReactions ? ` · Must use: ${mission.requiredReactions.map((r) => reactionById[r].enzyme).join(', ')}` : ''}</p><p class="small">Pick the molecule up from the glowing pad (<kbd>E</kbd>), walk it along the enzyme roads (each enzyme transforms what you carry), and set it down on the delivery pad at the destination.</p>` :
-        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.map((r) => reactionById[r].enzyme).join(', ')}.</p><p class="small">You are the investigator, not a molecule: follow the beacon from checkpoint to checkpoint, read the barricade, and look at what piles up behind it and what runs dry beyond it. A barricade is solid; jump it with <kbd>Space</kbd>.</p>`),
+        `<p class="muted small">Active disorder: <b>${def.name}</b>. Roads closed: ${def.blocks.length ? def.blocks.map((r) => reactionById[r].enzyme).join(', ') : 'none; the fault lies off the enzyme roads'}.</p><p class="small">You are the investigator, not a molecule: follow the beacon from checkpoint to checkpoint, ${def.blocks.length ? 'read the barricade, and look at what piles up behind it and what runs dry beyond it. A barricade is solid; jump it with <kbd>Space</kbd>.' : 'and look at what is piling up and what is being drained even though every road is open.'}</p>`),
       [{ label: 'Go', value: true }]);
     this.sound.play('start');
     this.player.emote('Wave');
@@ -476,10 +476,10 @@ export class MissionManager {
     this.player.emote('ThumbsUp');
     await showDialog(`<h2>Case debrief: ${d.name}</h2>
       <p class="muted">${d.inheritance}</p>
-      <h3>Road closed</h3><p>${d.blocks.map((r) => reactionById[r].enzyme).join(', ')}</p>
+      <h3>Road closed</h3><p>${d.blocks.length ? d.blocks.map((r) => reactionById[r].enzyme).join(', ') : 'None: every enzyme road on the map is open'}</p>
       <h3>Mechanism</h3><p>${d.mechanism}</p>
-      <h3>Accumulates upstream</h3><p>${d.accumulates.map((id) => nodeById[id].name).join(', ')}</p>
-      <h3>Reduced downstream</h3><p>${d.reduced.map((id) => nodeById[id].name).join(', ')}; products: ${d.reducedProducts.join(', ')}</p>
+      <h3>Accumulates upstream</h3><p>${d.accumulates.length ? d.accumulates.map((id) => nodeById[id].name).join(', ') : 'Nothing on this map'}</p>
+      <h3>Reduced downstream</h3><p>${d.reduced.length ? `${d.reduced.map((id) => nodeById[id].name).join(', ')}; products: ` : 'Products: '}${d.reducedProducts.join(', ')}</p>
       <h3>Diversion</h3><p>${d.diversion}</p>
       <h3>Triggers</h3><ul>${d.triggers.map((t) => `<li>${t}</li>`).join('')}</ul>
       <h3>Clinical findings</h3><ul>${d.findings.map((t) => `<li>${t}</li>`).join('')}</ul>
@@ -520,7 +520,7 @@ export class MissionManager {
       const route = m.checkpoints.map((cp, i) => ({ label: cp.title, state: i < a.checkpointIndex ? 'done' : i === a.checkpointIndex ? 'current' : undefined }));
       const cp = m.checkpoints[a.checkpointIndex];
       const closed = [...a.blocked].map((r) => reactionById[r].enzyme).join(', ');
-      const objective = cp ? `Follow the beacon to <b>${nodeById[cp.at].name}</b>.<br><span class="small">Roads closed: ${closed}. Jump a barricade with <kbd>Space</kbd>.</span>` : 'Case closed.';
+      const objective = cp ? `Follow the beacon to <b>${nodeById[cp.at].name}</b>.<br><span class="small">${closed ? `Roads closed: ${closed}. Jump a barricade with <kbd>Space</kbd>.` : 'No road is closed in this case.'}</span>` : 'Case closed.';
       this.hud.setMission({ name: m.title, objective, route, showAbandon: true });
     }
   }

@@ -72,9 +72,11 @@ npm run check      # validates the biochemistry graph and mission definitions (n
   metres past the plaza are a grace zone where you can still back out; once committed, to come back you need
   the bypass road, exactly as the cell does. (Any plaza with no walkable way back to
   the main loop would offer a “walk back”; with the kingdom built there are none.)
-- **Explorable 3D world** of 35 metabolite plazas and 44 enzyme roads with direction markers (one-way vs
+- **Explorable 3D world** of 39 metabolite plazas and 48 enzyme roads with direction markers (one-way vs
   reversible), timber signposts listing cofactors, membrane arches at the cliff edge, and iron gates toward
-  future worlds. Geography is fixed (`src/data/layout.js`).
+  future worlds. Geography is fixed (`src/data/layout.js`). West of the valley, Orchard and Dairy Lane brings
+  the other dietary sugars in: fructose through fructokinase and aldolase B to DHAP (below PFK-1), galactose
+  through galactokinase and GALT to glucose-1-phosphate.
 - **Two art directions in one map.** `zoneAt(x, z)` picks the style: the valley is candy country (lollipop
   and cotton-candy trees among the meadow trees, gumdrop shrubs, tilted candy canes in the grass, ice-cream
   cones); the roundabout is cloud country (plank walkways and decks built by `walkwayGeometry` /
@@ -146,14 +148,26 @@ npm run check      # validates the biochemistry graph and mission definitions (n
      methylmalonyl-CoA mutase (B12): anaplerosis.
   10. *Nitrogen Leaves the Kingdom* – glutamate → aspartate: transamination off at α-KG, round the wheel,
       transamination back on at oxaloacetate.
-- **Clinical mysteries (4)**: a deficiency closes a road with a solid barricade (pulsing lamp, a heap of the
+- **Clinical mysteries (21)**: a deficiency closes a road with a solid barricade (pulsing lamp, a heap of the
   backed-up substrate piling up in front of it). You walk the map as the investigator, not as a molecule,
   since in these conditions the substrate never gets past the missing enzyme: it accumulates and is diverted,
   and whatever lies downstream arrives by other routes. Follow the beacon from checkpoint to checkpoint
   (retrieval question at each), jump the barricade with `Space` to see what runs dry beyond it, and finish
-  with a debrief listing mechanism, accumulation, deficit, diversions, triggers and findings. *G6PD deficiency*, *pyruvate kinase
-  deficiency*, *arsenic poisoning* (both lipoic-acid enzymes, PDH and α-KG dehydrogenase, closed at once)
-  and *vitamin B12 deficiency* (methylmalonyl-CoA mutase).
+  with a debrief listing mechanism, accumulation, deficit, diversions, triggers and findings. The cases cover
+  the high-yield conditions of each pathway:
+  - *Glycolysis and red cells*: G6PD deficiency, pyruvate kinase deficiency.
+  - *Glycogen*: von Gierke (GSD I), McArdle (GSD V), Pompe (GSD II, where no road is closed at all: the
+    glycogen that matters is in the lysosome).
+  - *Fructose and galactose*: hereditary fructose intolerance, essential fructosuria, classic galactosaemia,
+    galactokinase deficiency.
+  - *Gluconeogenesis and pyruvate*: fructose-1,6-bisphosphatase deficiency, pyruvate dehydrogenase
+    deficiency, thiamine deficiency (PDH, α-KG dehydrogenase and transketolase closed together), vitamin B6
+    deficiency on isoniazid (the transaminase roads), alcoholic hypoglycaemia (no enzyme missing; the NADH
+    flood tilts the reversible roads), biotinidase deficiency (both biotin carboxylases), arsenic poisoning.
+  - *The wheel and its feeders*: propionic acidaemia, methylmalonic acidaemia, vitamin B12 deficiency,
+    OTC deficiency (ammonia drains α-ketoglutarate; again no road closed), SDH-loss paraganglioma (succinate
+    as oncometabolite, with fumarase and IDH as questions).
+  A deficiency may list no blocked reaction; the game then says so instead of drawing barricades.
 - **Debrief and progression**: completion stats, two retrieval questions per delivery, mastery stars,
   spaced “due for review” flags (1, 3, 7, 14, 30 days) in `localStorage`. Every mission is open from the
   start; the board lists them in a sensible order and the debrief suggests the next one.

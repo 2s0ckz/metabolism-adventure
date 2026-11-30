@@ -15,7 +15,8 @@ import { loadPBR } from './assets.js';
 // subtle road tints per pathway, multiplied with the scanned gravel
 const PATHWAY_COLORS = {
   glycolysis: 0xf4f0e8, gluconeogenesis: 0xc4d6e8, glycogen: 0xecd4a8, ppp: 0xd8c8ee,
-  shunt: 0xeac2c2, anaerobic: 0xd0d6de, amino: 0xd0d6de, oxidative: 0xeac6ac, tca: 0xe8c0c8, anaplerosis: 0xd8c8a8
+  shunt: 0xeac2c2, anaerobic: 0xd0d6de, amino: 0xd0d6de, oxidative: 0xeac6ac, tca: 0xe8c0c8, anaplerosis: 0xd8c8a8,
+  sugars: 0xeccad8
 };
 const HIGHLIGHT = 0xffcc4d;
 const NEXT = 0x5ee0c1;

@@ -24,6 +24,13 @@ export const NODE_POSITIONS = {
   udpglc:   { x: -58, z: -64 },
   glycogen: { x: -86, z: -58 },
 
+  // Orchard and Dairy Lane (west): galactose comes in north of the warehouse
+  // district and joins at G1P; fructose comes in below PFK-1 and joins at DHAP
+  galactose: { x: -66, z: -98 },
+  gal1p:     { x: -38, z: -86 },
+  fructose:  { x: -58, z: -16 },
+  f1p:       { x: -34, z: -4 },
+
   // Pentose Phosphate Gardens (east)
   pgl6:     { x: 30,  z: -48 },
   pg6:      { x: 58,  z: -42 },
@@ -78,6 +85,8 @@ export const REGION_PATCHES = [
   { region: 'glycolysis', center: { x: 0, z: -40 }, radius: 34 },
   { region: 'glycolysis', center: { x: 2, z: 110 }, radius: 36 },
   { region: 'glycogen', center: { x: -60, z: -60 }, radius: 40 },
+  { region: 'sugars', center: { x: -52, z: -94 }, radius: 24 },
+  { region: 'sugars', center: { x: -46, z: -10 }, radius: 22 },
   { region: 'ppp', center: { x: 72, z: -26 }, radius: 48 },
   { region: 'shunt', center: { x: 34, z: 50 }, radius: 14 },
   { region: 'frontier', center: { x: -34, z: 132 }, radius: 18 },
