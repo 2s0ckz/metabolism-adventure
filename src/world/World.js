@@ -718,17 +718,29 @@ export class World {
           group.add(stub);
           const rt = { x: -dir.z, z: dir.x };
           if (railed) {
-            // the stub's rails run from just inside the deck rim to just inside the pad rim; the deck ring opens
-            // for them, and the pad gets a railing of its own that opens for them at the other end
-            const s0 = WORLD.plazaRadius + 0.4, s1 = dist - radius + 0.2;
-            opening(dir, [-1.38, 1.38], [-1, 1].map((s) => ({ x: dir.x * s0 + rt.x * s * 1.38, z: dir.z * s0 + rt.z * s * 1.38 })));
             const padGap = [];
-            const back = { x: -dir.x, z: -dir.z };
-            const th = Math.atan2(back.z, back.x);
-            const pts = [-1, 1].map((s) => ({ x: dir.x * (s1 - dist) + rt.x * s * 1.38, z: dir.z * (s1 - dist) + rt.z * s * 1.38 }))
-              .map((p) => ({ d: wrap(Math.atan2(p.z, p.x) - th), p })).sort((a, b) => a.d - b.d);
-            padGap.push({ a0: th + pts[0].d, a1: th + pts[1].d, p0: pts[0].p, p1: pts[1].p });
-            const padRail = new THREE.Mesh(this.railRing(radius - 0.15, padGap, 0.25), railMat);
+            const r1 = deckRailR, r2 = radius - 0.15;
+            const th = Math.atan2(dir.z, dir.x), thB = Math.atan2(-dir.z, -dir.x);
+            if (dist < r1 + r2) {
+              // the pad overlaps the deck: each ring opens over the arc that lies inside the other platform, and
+              // the two fences meet at the points where the rings cross
+              const t1 = Math.acos((dist * dist + r1 * r1 - r2 * r2) / (2 * dist * r1));
+              const t2 = Math.acos((dist * dist + r2 * r2 - r1 * r1) / (2 * dist * r2));
+              const meet = [th - t1, th + t1].map((a) => ({ x: Math.cos(a) * r1, z: Math.sin(a) * r1 }));
+              gaps.push({ a0: th - t1, a1: th + t1, p0: meet[0], p1: meet[1] });
+              const toPad = (p) => ({ x: p.x - dir.x * dist, z: p.z - dir.z * dist });
+              // seen from the pad, the crossing point at th - t1 from the deck lies at thB + t2
+              padGap.push({ a0: thB - t2, a1: thB + t2, p0: toPad(meet[1]), p1: toPad(meet[0]) });
+            } else {
+              // a real stub: its rails run from just inside the deck rim to just inside the pad rim; the deck ring
+              // opens for them, and the pad's ring opens for them at the other end
+              const s0 = WORLD.plazaRadius + 0.4, s1 = dist - radius + 0.2;
+              opening(dir, [-1.38, 1.38], [-1, 1].map((s) => ({ x: dir.x * s0 + rt.x * s * 1.38, z: dir.z * s0 + rt.z * s * 1.38 })));
+              const pts = [-1, 1].map((s) => ({ x: dir.x * (s1 - dist) + rt.x * s * 1.38, z: dir.z * (s1 - dist) + rt.z * s * 1.38 }))
+                .map((p) => ({ d: wrap(Math.atan2(p.z, p.x) - thB), p })).sort((a, b) => a.d - b.d);
+              padGap.push({ a0: thB + pts[0].d, a1: thB + pts[1].d, p0: pts[0].p, p1: pts[1].p });
+            }
+            const padRail = new THREE.Mesh(this.railRing(r2, padGap, 0.25), railMat);
             padRail.position.set(dir.x * dist, 0, dir.z * dist);
             padRail.name = 'padRail';
             padRail.castShadow = true;
